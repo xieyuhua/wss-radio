@@ -1,0 +1,38 @@
+name: wss_radio
+description: Voice recording with realtime chunked upload to cloud storage.
+publish_to: "none"
+version: 0.1.0+1
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  dio: ^5.7.0
+  record: ^5.2.1
+  just_audio: ^0.9.42
+  path_provider: ^2.1.5
+  shared_preferences: ^2.3.3
+  crypto: ^3.0.6
+  provider: ^6.1.2
+  open_filex: ^4.5.0
+  mqtt_client: ^10.2.0
+  flutter_local_notifications: ^18.0.1
+  flutter_foreground_task: ^8.17.0
+  wakelock_plus: ^1.3.0
+
+# record 5.2.1 pulls record_linux 0.7.2, whose RecordLinux does not implement
+# startStream (added in record_platform_interface 1.3.0) → Dart compile error.
+# Override to the fixed 1.0.0 implementation (record itself is unchanged).
+dependency_overrides:
+  record_linux: ">=1.0.0 <2.0.0"
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true

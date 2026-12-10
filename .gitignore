@@ -1,0 +1,28 @@
+# Go
+/server/data/
+/server/api
+/server/worker
+*.exe
+
+# Flutter
+/app/.dart_tool/
+/app/build/
+/app/.flutter-plugins
+/app/.flutter-plugins-dependencies
+/app/.packages
+/app/.idea/
+/app/android/.gradle/
+/app/android/app/debug/
+/app/android/app/profile/
+/app/android/app/release/
+/app/android/local.properties
+/app/ios/Pods/
+/app/ios/.symlinks/
+*.iml
+
+# Build outputs
+/dist/
+
+# Misc
+.env
+.DS_Store
