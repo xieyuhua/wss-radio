@@ -49,3 +49,35 @@ func TestParseRelated(t *testing.T) {
 		t.Fatal("expected nil for invalid input")
 	}
 }
+
+func TestBuildChartTolerant(t *testing.T) {
+	// Canonical form.
+	s, err := buildChart(map[string]any{
+		"type": "bar", "title": "t",
+		"labels": []any{"a", "b"},
+		"series": map[string]any{"x": []any{float64(1), float64(2)}},
+	})
+	if err != nil || len(s.Series["x"]) != 2 {
+		t.Fatalf("canonical failed: %v %v", err, s)
+	}
+	// String numbers + short labels get padded.
+	s, err = buildChart(map[string]any{
+		"labels": []any{"a"},
+		"series": map[string]any{"x": []any{"3", "4"}},
+	})
+	if err != nil || len(s.Series["x"]) != 2 || len(s.Labels) != 2 {
+		t.Fatalf("string/padding failed: %v %+v", err, s)
+	}
+	// List form [{name,data}].
+	s, err = buildChart(map[string]any{
+		"labels": []any{"a", "b"},
+		"series": []any{map[string]any{"name": "y", "data": []any{float64(2), float64(1)}}},
+	})
+	if err != nil || len(s.Series["y"]) != 2 {
+		t.Fatalf("list form failed: %v %+v", err, s)
+	}
+	// Still rejects truly empty input.
+	if _, err := buildChart(map[string]any{}); err == nil {
+		t.Fatal("expected error for empty args")
+	}
+}

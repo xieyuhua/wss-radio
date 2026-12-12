@@ -218,7 +218,13 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(Event) error
 			result, attach, err := r.execTool(ctx, tc.Function.Name, args)
 			trace := ToolTrace{Name: tc.Function.Name, Args: args, Elapsed: time.Since(toolStart).Milliseconds()}
 			if err != nil {
-				result = "工具执行失败: " + err.Error()
+				// Tell the model what a valid call looks like so it can retry
+				// immediately instead of giving up on the chart.
+				hint := ""
+				if tc.Function.Name == ToolChart {
+					hint = "（series 必须是对象：{\"系列名\": [数值, ...]}，labels 为字符串数组）"
+				}
+				result = "工具执行失败: " + err.Error() + hint
 				trace.Error = err.Error()
 			}
 			trace.Preview = truncateForUI(result, 300)

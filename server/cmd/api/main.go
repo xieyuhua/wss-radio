@@ -160,13 +160,16 @@ func wireAgent(r *gin.Engine, cfg *config.Config) error {
 	return nil
 }
 
+// newHTTPServer builds the main HTTP server. Read/Write timeouts are
+// deliberately disabled: the agent chat endpoint streams SSE for the whole
+// turn, and request contexts are cancelled when those deadlines fire, which
+// used to abort long tool-heavy turns ("Connection closed while receiving
+// data"). Upstream calls keep their own context deadlines.
 func newHTTPServer(addr string, h http.Handler) *http.Server {
 	return &http.Server{
 		Addr:              addr,
 		Handler:           h,
 		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
 }

@@ -1,7 +1,9 @@
 package agent
 
 import (
+	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -131,6 +133,9 @@ func toSourceItems(hits []RetrievedChunk) []map[string]any {
 	return out
 }
 
+// buildChart validates and normalizes a chart tool call. Models frequently
+// send values as strings or the series in list form; all of those are accepted
+// so one malformed field does not fail the whole turn.
 func buildChart(args map[string]any) (*ChartSpec, error) {
 	spec := &ChartSpec{Type: argStr(args, "type"), Title: argStr(args, "title")}
 	if spec.Type == "" {
@@ -138,27 +143,100 @@ func buildChart(args map[string]any) (*ChartSpec, error) {
 	}
 	if labels, ok := args["labels"].([]any); ok {
 		for _, l := range labels {
-			spec.Labels = append(spec.Labels, fmt.Sprint(l))
+			spec.Labels = append(spec.Labels, strings.TrimSpace(fmt.Sprint(l)))
 		}
 	}
 	spec.Series = map[string][]float64{}
-	if series, ok := args["series"].(map[string]any); ok {
+	switch series := args["series"].(type) {
+	case map[string]any:
 		for name, vals := range series {
-			if arr, ok := vals.([]any); ok {
-				var nums []float64
-				for _, v := range arr {
-					if f, ok := v.(float64); ok {
-						nums = append(nums, f)
-					}
-				}
+			if nums, ok := chartNums(vals); ok {
 				spec.Series[name] = nums
 			}
 		}
+	case []any:
+		// LLM variants: [{name,data:[...]}] or a bare number array.
+		var bare []float64
+		for i, item := range series {
+			switch it := item.(type) {
+			case map[string]any:
+				name := argStr(it, "name")
+				if name == "" {
+					name = fmt.Sprintf("系列%d", i+1)
+				}
+				vals := it["data"]
+				if vals == nil {
+					vals = it["values"]
+				}
+				if nums, ok := chartNums(vals); ok {
+					spec.Series[name] = nums
+				}
+			default:
+				if f, ok := chartNum(item); ok {
+					bare = append(bare, f)
+				}
+			}
+		}
+		if len(bare) > 0 {
+			spec.Series["数值"] = bare
+		}
+	}
+	// Pad labels to the longest series and drop empty series.
+	maxLen := 0
+	for name, nums := range spec.Series {
+		if len(nums) == 0 {
+			delete(spec.Series, name)
+			continue
+		}
+		if len(nums) > maxLen {
+			maxLen = len(nums)
+		}
+	}
+	for len(spec.Labels) < maxLen {
+		spec.Labels = append(spec.Labels, fmt.Sprintf("%d", len(spec.Labels)+1))
 	}
 	if len(spec.Labels) == 0 || len(spec.Series) == 0 {
-		return nil, fmt.Errorf("图表需要 labels 与 series")
+		return nil, fmt.Errorf("图表需要 labels 与 series（series 为 {名称:[数值]}）")
 	}
 	return spec, nil
+}
+
+// chartNums converts one series value into numbers, accepting strings.
+func chartNums(v any) ([]float64, bool) {
+	arr, ok := v.([]any)
+	if !ok {
+		return nil, false
+	}
+	nums := make([]float64, 0, len(arr))
+	for _, e := range arr {
+		if f, ok := chartNum(e); ok {
+			nums = append(nums, f)
+		} else {
+			nums = append(nums, 0)
+		}
+	}
+	return nums, true
+}
+
+// chartNum coerces a scalar to float64 (numbers, json.Number, numeric strings).
+func chartNum(v any) (float64, bool) {
+	switch x := v.(type) {
+	case float64:
+		return x, true
+	case float32:
+		return float64(x), true
+	case int:
+		return float64(x), true
+	case int64:
+		return float64(x), true
+	case json.Number:
+		f, err := x.Float64()
+		return f, err == nil
+	case string:
+		f, err := strconv.ParseFloat(strings.TrimSpace(x), 64)
+		return f, err == nil
+	}
+	return 0, false
 }
 
 func filterSchema(text, kw string) string {

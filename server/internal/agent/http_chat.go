@@ -6,18 +6,20 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
 
 func (h *HTTPHandler) chat(c *gin.Context) {
 	var req struct {
-		SessionID     uint64           `json:"session_id"`
-		RoleKey       string           `json:"role_key"`
-		Input         string           `json:"input"`
-		ClarifyAnswer string           `json:"clarify_answer"`
-		PlanApproved  bool             `json:"plan_approved"`
-		ProfileID     uint64           `json:"profile_id"`
+		SessionID     uint64 `json:"session_id"`
+		RoleKey       string `json:"role_key"`
+		Input         string `json:"input"`
+		ClarifyAnswer string `json:"clarify_answer"`
+		PlanApproved  bool   `json:"plan_approved"`
+		ProfileID     uint64 `json:"profile_id"`
 		// Model overrides the profile's model when the user picks an upstream
 		// model directly (e.g. "DeepSeek-V3" listed by /models).
 		Model string           `json:"model"`
@@ -52,17 +54,45 @@ func (h *HTTPHandler) chat(c *gin.Context) {
 		llm = NewLLM(cfg)
 	}
 	runner := NewRunner(h.store, llm, h.kb, h.ds, h.mcp)
+
+	// SSE comment heartbeats keep proxies and mobile networks from treating a
+	// quiet spell (long tool run) as a dead connection. Writers are serialized
+	// with mu because net/http is not safe for concurrent Writer use.
+	var writeMu sync.Mutex
 	emit := func(ev Event) error {
 		b, err := json.Marshal(ev)
 		if err != nil {
 			return err
 		}
+		writeMu.Lock()
+		defer writeMu.Unlock()
 		if _, err := fmt.Fprintf(c.Writer, "data: %s\n\n", b); err != nil {
 			return err
 		}
 		flusher.Flush()
 		return nil
 	}
+	done := make(chan struct{})
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		ticker := time.NewTicker(15 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				writeMu.Lock()
+				_, err := c.Writer.Write([]byte(": ping\n\n"))
+				flusher.Flush()
+				writeMu.Unlock()
+				if err != nil {
+					return
+				}
+			}
+		}
+	}()
 
 	if err := runner.Run(c.Request.Context(), RunRequest{
 		SessionID: req.SessionID, UserID: uid(c), RoleKey: req.RoleKey,
@@ -72,6 +102,10 @@ func (h *HTTPHandler) chat(c *gin.Context) {
 	}, emit); err != nil {
 		_ = emit(Event{Type: "error", Data: err.Error()})
 	}
+
+	// Stop the heartbeat and wait for it, so no write races the handler return.
+	close(done)
+	<-stopped
 }
 
 // transcribe accepts a raw audio body (?lang=zh) and returns recognized text.
