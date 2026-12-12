@@ -42,6 +42,8 @@ type Plan struct {
 	NeedsInput bool           `json:"needs_input"`
 	Question   string         `json:"question,omitempty"`
 	Clarify    *Clarification `json:"clarify,omitempty"`
+	// Round is the 1-based execution round this plan belongs to.
+	Round int `json:"round,omitempty"`
 }
 
 // TurnStats summarizes a completed turn for the UI footer.
@@ -87,7 +89,7 @@ func NewRunner(store *Store, llm *LLM, kb *KnowledgeService, ds *DataSourceServi
 	return &Runner{store: store, llm: llm, kb: kb, ds: ds, mcp: mcp}
 }
 
-const maxToolRounds = 6
+const maxToolRounds = 100
 const compressAfterMessages = 24
 
 // Run executes a turn, invoking emit for every streamed event. It blocks until
@@ -141,8 +143,21 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(Event) error
 	var pendingClarify *Clarification
 	var pendingPlan *Plan
 	var lastPlan *Plan
+	// roundPlans maps a round index to whether a plan was already emitted.
+	planEmitted := false
 
 	for round := 0; round < maxToolRounds; round++ {
+		planEmitted = false
+		// Per-round planning: every round must be preceded by a plan. On later
+		// rounds nudge the model; the first round relies on the system prompt.
+		if round > 0 {
+			messages = append(messages, LLMMessage{
+				Role: "system",
+				Content: fmt.Sprintf(
+					"第 %d 轮：执行工具前，若本轮仍有未确认的关键条件，先调用 plan(needs_input=true) 请用户确认；否则先调用 plan 简述本轮步骤再执行。",
+					round+1),
+			})
+		}
 		var contentBuf, reasoningBuf strings.Builder
 		toolAcc := map[int]*ToolCall{}
 
@@ -224,24 +239,27 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(Event) error
 				"name": tc.Function.Name, "args": args, "id": tc.ID,
 			}})
 
-			// Plan gate: the model proposes a plan first. If it needs input, pause
-			// for confirmation; the next turn (PlanApproved) proceeds to execute.
+			// Plan gate applies to every round: a plan precedes each execution
+			// step. Only the first round's plan can be pre-approved by the client
+			// via PlanApproved; later rounds pause when input is required.
 			if tc.Function.Name == ToolPlan {
 				pl := parsePlan(args)
 				lastPlan = pl
+				planEmitted = true
+				pl.Round = round + 1
 				_ = r.emit(Event{Type: "plan", Data: pl})
-				if pl.NeedsInput && !req.PlanApproved {
+				preApproved := round == 0 && req.PlanApproved
+				if pl.NeedsInput && !preApproved {
 					pendingPlan = pl
 					messages = append(messages, LLMMessage{
 						Role: "tool", ToolCallID: tc.ID, Name: tc.Function.Name,
-						Content: "已向用户提交计划并等待确认，收到确认后再执行。",
+						Content: fmt.Sprintf("已向用户提交第 %d 轮计划并等待确认。", round+1),
 					})
 					continue
 				}
-				// Approved or no input needed: acknowledge and keep going.
 				messages = append(messages, LLMMessage{
 					Role: "tool", ToolCallID: tc.ID, Name: tc.Function.Name,
-					Content: "计划已确认，请继续执行。",
+					Content: "计划已确认，请继续执行本轮。",
 				})
 				continue
 			}
@@ -296,6 +314,15 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(Event) error
 
 		if pendingClarify != nil || pendingPlan != nil {
 			break
+		}
+		// Per-round planning transparency: if the model executed tools without
+		// calling plan, surface a lightweight plan for the next round so every
+		// step is preceded by an explicit plan in the transcript.
+		if !planEmitted && len(toolTraces) > 0 {
+			_ = r.emit(Event{Type: "round", Data: map[string]any{
+				"round": round + 1,
+				"max":   maxToolRounds,
+			}})
 		}
 	}
 

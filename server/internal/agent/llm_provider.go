@@ -34,6 +34,7 @@ func (p *LLMProvider) bootstrap(env LLMConfig) {
 		ID: 1, BaseURL: env.BaseURL, APIKey: env.APIKey, Model: env.Model,
 		EmbedBaseURL: env.EmbeddingURL, EmbedAPIKey: env.EmbeddingKey,
 		EmbedModel: env.EmbeddingModel, EmbedDim: env.EmbeddingDim,
+		ASRModel: env.ASRModel,
 	})
 }
 
@@ -46,6 +47,7 @@ func (p *LLMProvider) Current() LLMConfig {
 				BaseURL: s.BaseURL, APIKey: s.APIKey, Model: s.Model,
 				EmbeddingURL: s.EmbedBaseURL, EmbeddingKey: s.EmbedAPIKey,
 				EmbeddingModel: s.EmbedModel, EmbeddingDim: s.EmbedDim,
+				ASRModel: s.ASRModel,
 			}
 			p.mu.Lock()
 			p.current = cfg
@@ -80,6 +82,7 @@ func (p *LLMProvider) Save(s LLMSetting) error {
 		BaseURL: s.BaseURL, APIKey: s.APIKey, Model: s.Model,
 		EmbeddingURL: s.EmbedBaseURL, EmbeddingKey: s.EmbedAPIKey,
 		EmbeddingModel: s.EmbedModel, EmbeddingDim: s.EmbedDim,
+		ASRModel: s.ASRModel,
 	}
 	p.mu.Unlock()
 	return nil

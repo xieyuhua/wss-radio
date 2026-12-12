@@ -3,6 +3,7 @@ package agent
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -21,11 +22,12 @@ type HTTPHandler struct {
 	ds       *DataSourceService
 	mcp      *MCPManager
 	provider *LLMProvider
+	asr      *ASRService
 	secret   string
 }
 
 func NewHTTPHandler(store *Store, llm *LLM, provider *LLMProvider, kb *KnowledgeService, ds *DataSourceService, mcp *MCPManager, secret string) *HTTPHandler {
-	return &HTTPHandler{store: store, llm: llm, provider: provider, kb: kb, ds: ds, mcp: mcp, secret: secret}
+	return &HTTPHandler{store: store, llm: llm, provider: provider, asr: NewASRService(provider), kb: kb, ds: ds, mcp: mcp, secret: secret}
 }
 
 // Register mounts all agent routes under /api/agent.
@@ -44,6 +46,7 @@ func (h *HTTPHandler) Register(r *gin.Engine) {
 		auth.DELETE("/sessions/:id", h.deleteSession)
 		auth.DELETE("/sessions", h.deleteAllSessions)
 		auth.POST("/chat", h.chat) // SSE
+		auth.POST("/asr", h.transcribe)
 
 		auth.GET("/hot-questions", h.hotQuestions)
 
@@ -332,6 +335,32 @@ func (h *HTTPHandler) chat(c *gin.Context) {
 	}, emit); err != nil {
 		_ = emit(Event{Type: "error", Data: err.Error()})
 	}
+}
+
+// transcribe accepts a raw audio body (?lang=zh) and returns recognized text.
+// The app records short clips and posts them here for realtime-ish dictation.
+func (h *HTTPHandler) transcribe(c *gin.Context) {
+	audio, err := io.ReadAll(io.LimitReader(c.Request.Body, 25<<20))
+	if err != nil || len(audio) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "音频为空"})
+		return
+	}
+	mimeType := c.GetHeader("Content-Type")
+	filename := queryDefault(c, "filename", "audio.wav")
+	lang := c.DefaultQuery("lang", "zh")
+	text, err := h.asr.Transcribe(c.Request.Context(), audio, filename, mimeType, lang)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"text": text})
+}
+
+func queryDefault(c *gin.Context, key, def string) string {
+	if v := c.Query(key); v != "" {
+		return v
+	}
+	return def
 }
 
 // ---- misc ----
@@ -633,6 +662,7 @@ type llmReq struct {
 	EmbedAPIKey  string `json:"embed_api_key"`
 	EmbedModel   string `json:"embed_model"`
 	EmbedDim     int    `json:"embed_dim"`
+	ASRModel     string `json:"asr_model"`
 }
 
 func (r llmReq) toConfig() LLMConfig {
@@ -640,6 +670,7 @@ func (r llmReq) toConfig() LLMConfig {
 		BaseURL: r.BaseURL, APIKey: r.APIKey, Model: r.Model,
 		EmbeddingURL: r.EmbedBaseURL, EmbeddingKey: r.EmbedAPIKey,
 		EmbeddingModel: r.EmbedModel, EmbeddingDim: r.EmbedDim,
+		ASRModel: r.ASRModel,
 	}
 }
 
@@ -660,7 +691,7 @@ func (h *HTTPHandler) saveLLM(c *gin.Context) {
 	if err := h.provider.Save(LLMSetting{
 		BaseURL: req.BaseURL, APIKey: req.APIKey, Model: req.Model,
 		EmbedBaseURL: req.EmbedBaseURL, EmbedAPIKey: req.EmbedAPIKey,
-		EmbedModel: req.EmbedModel, EmbedDim: req.EmbedDim,
+		EmbedModel: req.EmbedModel, EmbedDim: req.EmbedDim, ASRModel: req.ASRModel,
 	}); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return

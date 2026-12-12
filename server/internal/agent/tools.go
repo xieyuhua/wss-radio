@@ -88,12 +88,14 @@ func builtinToolSpecs(enabled map[string]bool) []ToolSpec {
 
 	add(ToolSpec{Type: "function", Function: FunctionDef{
 		Name:        ToolChart,
-		Description: "把已有表格数据渲染为图表（柱状/折线/饼图）。传入 labels 与各数值序列。",
+		Description: "把已有表格数据渲染为图表。支持类型：bar(柱状)、horizontal_bar(条形)、stacked_bar(堆叠柱)、line(折线)、area(面积)、pie(饼图)、donut(环形)、scatter(散点)。多数情况用 bar/line/pie 即可；需要排名用 horizontal_bar，占比用 donut，趋势用 line/area。",
 		Parameters: map[string]any{
 			"type":     "object",
 			"required": []string{"type", "title", "labels", "series"},
 			"properties": map[string]any{
-				"type":   map[string]any{"type": "string", "enum": []string{"bar", "line", "pie"}},
+				"type": map[string]any{"type": "string", "enum": []string{
+					"bar", "horizontal_bar", "stacked_bar", "line", "area", "pie", "donut", "scatter",
+				}},
 				"title":  map[string]any{"type": "string"},
 				"labels": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 				"series": map[string]any{"type": "object", "description": "序列名 -> 数值数组",

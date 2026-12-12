@@ -1,10 +1,14 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:provider/provider.dart';
+import 'package:record/record.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/agent_service.dart';
@@ -44,6 +48,10 @@ class _AgentPageState extends State<AgentPage> {
   Map<String, dynamic>? _pendingPlan;
   String _pendingPlanInput = '';
   final _input = TextEditingController();
+  // Voice dictation state.
+  final AudioRecorder _voiceRecorder = AudioRecorder();
+  bool _recording = false;
+  bool _transcribing = false;
   final _scroll = ScrollController();
 
   static const _kAgentToken = 'agent_token';
@@ -149,6 +157,75 @@ class _AgentPageState extends State<AgentPage> {
       _snack(e.toString());
     }
   }
+
+  /// Starts or stops voice recording. On stop, the clip is sent to the server
+  /// for transcription and the recognized text is appended to the input box.
+  Future<void> _toggleVoice() async {
+    if (_transcribing) return;
+    if (_recording) {
+      setState(() => _recording = false);
+      try {
+        final path = await _voiceRecorder.stop();
+        if (path == null) return;
+        setState(() => _transcribing = true);
+        final bytes = await File(path).readAsBytes();
+        final wav = _pcmToWav(bytes);
+        final text = await _svc.transcribe(wav, filename: 'clip.wav', lang: 'zh');
+        if (!mounted) return;
+        if (text.isNotEmpty) {
+          final existing = _input.text.trim();
+          setState(() {
+            _input.text = existing.isEmpty ? text : '$existing $text';
+            _input.selection =
+                TextSelection.collapsed(offset: _input.text.length);
+          });
+        } else {
+          _snack('未识别到语音内容');
+        }
+      } catch (e) {
+        _snack('语音识别失败: $e');
+      } finally {
+        if (mounted) setState(() => _transcribing = false);
+      }
+      return;
+    }
+
+    // start
+    try {
+      if (!await _voiceRecorder.hasPermission()) {
+        _snack('需要麦克风权限');
+        return;
+      }
+      final dir = await getTemporaryDirectory();
+      final path = '${dir.path}/agent_voice_${DateTime.now().millisecondsSinceEpoch}.pcm';
+      await _voiceRecorder.start(const RecordConfig(
+        encoder: AudioEncoder.pcm16bits,
+        sampleRate: 16000,
+        numChannels: 1,
+      ), path: path);
+      setState(() => _recording = true);
+    } catch (e) {
+      _snack('无法开始录音: $e');
+    }
+  }
+
+  /// Wraps raw 16k/mono PCM16 in a WAV header so ASR servers can decode it.
+  List<int> _pcmToWav(List<int> pcm) {
+    const sr = 16000, ch = 1, bits = 16;
+    const byteRate = sr * ch * bits ~/ 8;
+    const blockAlign = ch * bits ~/ 8;
+    final dataLen = pcm.length;
+    final header = <int>[
+      ...'RIFF'.codeUnits, ..._le32(36 + dataLen), ...'WAVE'.codeUnits,
+      ...'fmt '.codeUnits, ..._le32(16), ..._le16(1), ..._le16(ch),
+      ..._le32(sr), ..._le32(byteRate), ..._le16(blockAlign), ..._le16(bits),
+      ...'data'.codeUnits, ..._le32(dataLen),
+    ];
+    return [...header, ...pcm];
+  }
+
+  static List<int> _le32(int v) => [v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >> 24) & 0xff];
+  static List<int> _le16(int v) => [v & 0xff, (v >> 8) & 0xff];
 
   Future<void> _send({String? clarifyAnswer}) async {
     final text = _input.text.trim();
@@ -295,6 +372,7 @@ class _AgentPageState extends State<AgentPage> {
   void dispose() {
     _input.dispose();
     _scroll.dispose();
+    _voiceRecorder.dispose();
     super.dispose();
   }
 
@@ -387,7 +465,20 @@ class _AgentPageState extends State<AgentPage> {
                       onSubmitted: (_) => _send(),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
+                  // Voice input: tap to record, tap again to transcribe into the box.
+                  IconButton.filledTonal(
+                    tooltip: _recording ? '停止并转写' : '语音输入',
+                    onPressed: _streaming ? null : _toggleVoice,
+                    icon: _transcribing
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2))
+                        : Icon(_recording ? Icons.stop_circle : Icons.mic),
+                    color: _recording ? Theme.of(context).colorScheme.error : null,
+                  ),
+                  const SizedBox(width: 6),
                   IconButton.filled(
                     onPressed: _streaming ? null : () => _send(),
                     icon: _streaming
@@ -683,12 +774,46 @@ class _Bubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final isUser = msg.role == 'user';
     final primary = Theme.of(context).colorScheme.primary;
+    if (isUser) {
+      return Align(
+        alignment: Alignment.centerRight,
+        child: GestureDetector(
+          onLongPress: () {
+            Clipboard.setData(ClipboardData(text: msg.content));
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('已复制'), duration: Duration(seconds: 1)),
+            );
+          },
+          child: Container(
+            constraints: BoxConstraints(
+              maxWidth: MediaQuery.of(context).size.width * 0.78,
+            ),
+            margin: const EdgeInsets.fromLTRB(40, 6, 0, 6),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: primary,
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(14),
+                topRight: Radius.circular(14),
+                bottomLeft: Radius.circular(14),
+                bottomRight: Radius.circular(4),
+              ),
+            ),
+            child: SelectableText(
+              msg.content,
+              style: const TextStyle(
+                  fontSize: 14.5, height: 1.5, color: Colors.white),
+            ),
+          ),
+        ),
+      );
+    }
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.symmetric(vertical: 5),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: isUser ? primary : Colors.white,
+        color: Colors.white,
         borderRadius: BorderRadius.circular(12),
         boxShadow: [
           BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 8)
@@ -716,17 +841,11 @@ class _Bubble extends StatelessWidget {
             ),
           if (msg.plan != null) _PlanBox(plan: msg.plan!),
           if (msg.content.isNotEmpty)
-            isUser
-                ? SelectableText(
-                    msg.content,
-                    style: const TextStyle(
-                        fontSize: 14, height: 1.5, color: Colors.white),
-                  )
-                : MarkdownBody(
-                    data: msg.content,
-                    selectable: true,
-                    styleSheet: _mdStyle(context),
-                  ),
+            MarkdownBody(
+              data: msg.content,
+              selectable: true,
+              styleSheet: _mdStyle(context),
+            ),
           if (msg.attachments != null) _Attachments(atts: msg.attachments!),
           // Tools collapsed by default; footer shows time + tokens.
           if (msg.tools.isNotEmpty) _ToolPanel(tools: msg.tools),
@@ -1783,7 +1902,7 @@ class _ChartView extends StatelessWidget {
     }
     final type = (spec['type'] as String?) ?? 'bar';
     final title = (spec['title'] as String?) ?? '';
-    final height = type == 'pie' ? 220.0 : 220.0;
+    final height = (type == 'pie' || type == 'donut') ? 220.0 : 240.0;
 
     return Container(
       padding: const EdgeInsets.all(10),
@@ -1802,8 +1921,13 @@ class _ChartView extends StatelessWidget {
                   style: const TextStyle(
                       fontSize: 13, fontWeight: FontWeight.w600)),
             ),
-          if (type == 'pie')
-            _PieChart(labels: labels, values: series.values.first, colors: _colors)
+          if (type == 'pie' || type == 'donut')
+            _PieChart(
+              labels: labels,
+              values: series.values.first,
+              colors: _colors,
+              donut: type == 'donut',
+            )
           else
             SizedBox(
               height: height,
@@ -1812,7 +1936,7 @@ class _ChartView extends StatelessWidget {
                   labels: labels,
                   series: series,
                   colors: _colors,
-                  line: type == 'line',
+                  chartType: type,
                 ),
                 child: const SizedBox.expand(),
               ),
@@ -1844,87 +1968,154 @@ class _ChartView extends StatelessWidget {
   }
 }
 
-/// Bar / line chart with a simple y-axis and x labels.
+/// Cartesian charts: bar, horizontal_bar, stacked_bar, line, area, scatter.
 class _CartesianPainter extends CustomPainter {
   _CartesianPainter({
     required this.labels,
     required this.series,
     required this.colors,
-    required this.line,
+    required this.chartType,
   });
 
   final List<String> labels;
   final Map<String, List<double>> series;
   final List<Color> colors;
-  final bool line;
+  final String chartType;
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (chartType == 'horizontal_bar') {
+      _paintHorizontalBars(canvas, size);
+    } else {
+      _paintVertical(canvas, size);
+    }
+  }
+
+  double _maxValue({bool stacked = false}) {
+    var maxV = 0.0;
+    final n = labels.length;
+    if (stacked) {
+      for (var i = 0; i < n; i++) {
+        var sum = 0.0;
+        for (final v in series.values) {
+          if (i < v.length) sum += v[i];
+        }
+        if (sum > maxV) maxV = sum;
+      }
+    } else {
+      for (final v in series.values) {
+        for (final x in v) {
+          if (x > maxV) maxV = x;
+        }
+      }
+    }
+    return maxV <= 0 ? 1 : maxV;
+  }
+
+  void _drawGrid(Canvas canvas, double padL, double padT, double w, double h,
+      double maxV, List<TextPainter> labelsOut) {
+    final gridPaint = Paint()
+      ..color = const Color(0xFFEEF2F7)
+      ..strokeWidth = 1;
+    final tp = TextPainter(textDirection: TextDirection.ltr);
+    const ticks = 4;
+    for (var i = 0; i <= ticks; i++) {
+      final y = padT + h * (1 - i / ticks);
+      canvas.drawLine(Offset(padL, y), Offset(padL + w, y), gridPaint);
+      tp.text = TextSpan(
+        text: _fmt(maxV * i / ticks),
+        style: const TextStyle(fontSize: 9, color: Color(0xFF94A3B8)),
+      );
+      tp.layout();
+      tp.paint(canvas, Offset(padL - tp.width - 5, y - tp.height / 2));
+    }
+  }
+
+  void _paintVertical(Canvas canvas, Size size) {
     const padL = 42.0, padR = 8.0, padT = 8.0, padB = 26.0;
     final w = size.width - padL - padR;
     final h = size.height - padT - padB;
     if (w <= 0 || h <= 0) return;
 
-    var maxV = 0.0;
-    for (final v in series.values) {
-      for (final x in v) {
-        if (x > maxV) maxV = x;
-      }
-    }
-    if (maxV <= 0) maxV = 1;
-
-    // Grid + y labels
-    final gridPaint = Paint()
-      ..color = const Color(0xFFEEF2F7)
-      ..strokeWidth = 1;
-    final axisText = TextPainter(textDirection: TextDirection.ltr);
-    const ticks = 4;
-    for (var i = 0; i <= ticks; i++) {
-      final y = padT + h * (1 - i / ticks);
-      canvas.drawLine(Offset(padL, y), Offset(padL + w, y), gridPaint);
-      axisText.text = TextSpan(
-        text: _fmt(maxV * i / ticks),
-        style: const TextStyle(fontSize: 9, color: Color(0xFF94A3B8)),
-      );
-      axisText.layout();
-      axisText.paint(canvas, Offset(padL - axisText.width - 5, y - axisText.height / 2));
-    }
+    final stacked = chartType == 'stacked_bar';
+    final maxV = _maxValue(stacked: stacked);
+    _drawGrid(canvas, padL, padT, w, h, maxV, const []);
 
     final n = labels.length;
     final slot = w / n;
+    final tp = TextPainter(textDirection: TextDirection.ltr);
 
-    if (line) {
+    if (chartType == 'line' || chartType == 'area') {
+      final isArea = chartType == 'area';
       for (var si = 0; si < series.length; si++) {
         final vals = series.values.elementAt(si);
-        final paint = Paint()
-          ..color = colors[si % colors.length]
+        final color = colors[si % colors.length];
+        final linePaint = Paint()
+          ..color = color
           ..strokeWidth = 2
           ..style = PaintingStyle.stroke;
         final path = Path();
+        final pts = <Offset>[];
         for (var i = 0; i < vals.length && i < n; i++) {
           final x = padL + slot * i + slot / 2;
           final y = padT + h * (1 - vals[i] / maxV);
+          pts.add(Offset(x, y));
           if (i == 0) {
             path.moveTo(x, y);
           } else {
             path.lineTo(x, y);
           }
         }
-        canvas.drawPath(path, paint);
-        // points
-        final dot = Paint()..color = colors[si % colors.length];
+        if (isArea && pts.isNotEmpty) {
+          final area = Path.from(path)
+            ..lineTo(pts.last.dx, padT + h)
+            ..lineTo(pts.first.dx, padT + h)
+            ..close();
+          canvas.drawPath(area, Paint()..color = color.withOpacity(0.18));
+        }
+        canvas.drawPath(path, linePaint);
+        final dot = Paint()..color = color;
+        for (final p in pts) {
+          canvas.drawCircle(p, 2.5, dot);
+        }
+      }
+    } else if (chartType == 'scatter') {
+      for (var si = 0; si < series.length; si++) {
+        final vals = series.values.elementAt(si);
+        final color = colors[si % colors.length];
+        final dot = Paint()..color = color.withOpacity(0.85);
         for (var i = 0; i < vals.length && i < n; i++) {
           final x = padL + slot * i + slot / 2;
           final y = padT + h * (1 - vals[i] / maxV);
-          canvas.drawCircle(Offset(x, y), 2.5, dot);
+          canvas.drawCircle(Offset(x, y), 4, dot);
+          canvas.drawCircle(Offset(x, y), 4,
+              Paint()..color = color..style = PaintingStyle.stroke..strokeWidth = 1);
+        }
+      }
+    } else if (stacked) {
+      final barW = math.max(3.0, slot * 0.55);
+      for (var i = 0; i < n; i++) {
+        var bottom = padT + h;
+        for (var si = 0; si < series.length; si++) {
+          final vals = series.values.elementAt(si);
+          if (i >= vals.length) continue;
+          final bh = h * (vals[i] / maxV);
+          final left = padL + slot * i + (slot - barW) / 2;
+          final rect = RRect.fromRectAndRadius(
+            Rect.fromLTWH(left, bottom - bh, barW, bh),
+            const Radius.circular(2),
+          );
+          canvas.drawRRect(rect, Paint()..color = colors[si % colors.length].withOpacity(0.9));
+          bottom -= bh;
         }
       }
     } else {
+      // grouped bar
       final groupW = slot / series.length;
       final barW = math.max(2.0, groupW * 0.62);
       for (var si = 0; si < series.length; si++) {
         final vals = series.values.elementAt(si);
-        final paint = Paint()..color = colors[si % colors.length].withOpacity(0.85);
+        final color = colors[si % colors.length].withOpacity(0.85);
         for (var i = 0; i < vals.length && i < n; i++) {
           final bh = h * (vals[i] / maxV);
           final left = padL + slot * i + groupW * si + (groupW - barW) / 2;
@@ -1932,20 +2123,63 @@ class _CartesianPainter extends CustomPainter {
             Rect.fromLTWH(left, padT + h - bh, barW, bh),
             const Radius.circular(2),
           );
-          canvas.drawRRect(rect, paint);
+          canvas.drawRRect(rect, Paint()..color = color);
         }
       }
     }
 
-    // x labels (truncate)
+    // x labels
     for (var i = 0; i < n; i++) {
-      axisText.text = TextSpan(
+      tp.text = TextSpan(
         text: labels[i].length > 6 ? labels[i].substring(0, 6) : labels[i],
         style: const TextStyle(fontSize: 9, color: Color(0xFF64748B)),
       );
-      axisText.layout();
-      final x = padL + slot * i + slot / 2 - axisText.width / 2;
-      axisText.paint(canvas, Offset(x, padT + h + 6));
+      tp.layout();
+      final x = padL + slot * i + slot / 2 - tp.width / 2;
+      tp.paint(canvas, Offset(x, padT + h + 6));
+    }
+  }
+
+  void _paintHorizontalBars(Canvas canvas, Size size) {
+    const padL = 70.0, padR = 12.0, padT = 6.0, padB = 6.0;
+    final w = size.width - padL - padR;
+    final h = size.height - padT - padB;
+    if (w <= 0 || h <= 0) return;
+
+    // Use the first series for a ranking bar chart.
+    final vals = series.values.first;
+    final n = math.min(labels.length, vals.length);
+    if (n == 0) return;
+    final maxV = vals.reduce(math.max);
+    final rowH = h / n;
+    final barH = math.min(rowH * 0.62, 26.0);
+    final tp = TextPainter(textDirection: TextDirection.ltr);
+    final color = colors[0];
+
+    for (var i = 0; i < n; i++) {
+      final y = padT + rowH * i + (rowH - barH) / 2;
+      final bw = w * ((maxV <= 0 ? 0 : vals[i] / maxV));
+      final rect = RRect.fromRectAndRadius(
+        Rect.fromLTWH(padL, y, math.max(2, bw), barH),
+        const Radius.circular(3),
+      );
+      canvas.drawRRect(rect, Paint()..color = color.withOpacity(0.85));
+
+      // label
+      tp.text = TextSpan(
+        text: labels[i].length > 8 ? '${labels[i].substring(0, 8)}…' : labels[i],
+        style: const TextStyle(fontSize: 10, color: Color(0xFF475569)),
+      );
+      tp.layout(maxWidth: padL - 8);
+      tp.paint(canvas, Offset(padL - tp.width - 6, y + barH / 2 - tp.height / 2));
+
+      // value at bar end
+      tp.text = TextSpan(
+        text: _fmt(vals[i]),
+        style: const TextStyle(fontSize: 9, color: Color(0xFF64748B)),
+      );
+      tp.layout();
+      tp.paint(canvas, Offset(padL + math.max(2, bw) + 4, y + barH / 2 - tp.height / 2));
     }
   }
 
@@ -1961,10 +2195,16 @@ class _CartesianPainter extends CustomPainter {
 
 /// Pie chart with a legend-friendly layout.
 class _PieChart extends StatelessWidget {
-  const _PieChart({required this.labels, required this.values, required this.colors});
+  const _PieChart({
+    required this.labels,
+    required this.values,
+    required this.colors,
+    this.donut = false,
+  });
   final List<String> labels;
   final List<double> values;
   final List<Color> colors;
+  final bool donut;
 
   @override
   Widget build(BuildContext context) {
@@ -1974,7 +2214,7 @@ class _PieChart extends StatelessWidget {
         children: [
           Expanded(
             child: CustomPaint(
-              painter: _PiePainter(values: values, colors: colors),
+              painter: _PiePainter(values: values, colors: colors, donut: donut),
               child: const SizedBox.expand(),
             ),
           ),
@@ -2009,9 +2249,10 @@ class _PieChart extends StatelessWidget {
 }
 
 class _PiePainter extends CustomPainter {
-  _PiePainter({required this.values, required this.colors});
+  _PiePainter({required this.values, required this.colors, this.donut = false});
   final List<double> values;
   final List<Color> colors;
+  final bool donut;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -2029,11 +2270,14 @@ class _PiePainter extends CustomPainter {
           Rect.fromCircle(center: center, radius: radius), start, sweep, true, paint);
       start += sweep;
     }
-    // Donut hole
-    final hole = Paint()
-      ..color = Colors.white
-      ..style = PaintingStyle.fill;
-    canvas.drawCircle(center, radius * 0.52, hole);
+    // Donut hole (always drawn for pie too, but smaller, to keep a clean look;
+    // for donut make it larger).
+    if (donut) {
+      final hole = Paint()
+        ..color = Colors.white
+        ..style = PaintingStyle.fill;
+      canvas.drawCircle(center, radius * 0.55, hole);
+    }
   }
 
   @override

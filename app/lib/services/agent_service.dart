@@ -68,6 +68,24 @@ class AgentService extends ChangeNotifier {
     }
   }
 
+  /// Sends a recorded audio clip (WAV bytes) and returns recognized text.
+  Future<String> transcribe(List<int> audioBytes, {String filename = 'clip.wav', String lang = 'zh'}) async {
+    final resp = await _dio.post(
+      '/api/agent/asr?filename=$filename&lang=$lang',
+      data: Stream.fromIterable([audioBytes]),
+      options: Options(
+        headers: {
+          ..._auth,
+          Headers.contentTypeHeader: 'audio/wav',
+          Headers.contentLengthHeader: audioBytes.length,
+        },
+        receiveTimeout: const Duration(seconds: 90),
+      ),
+    );
+    final data = resp.data as Map<String, dynamic>;
+    return (data['text'] as String?)?.trim() ?? '';
+  }
+
   Future<Map<String, dynamic>> getLLM() async {
     final resp = await _dio.get('/api/agent/llm', options: Options(headers: _auth));
     return resp.data as Map<String, dynamic>;

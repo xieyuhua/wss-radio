@@ -101,12 +101,12 @@ type ChatMessage struct {
 	ToolArgs   string `gorm:"type:text" json:"tool_args,omitempty"`
 	ToolResult string `gorm:"type:text" json:"tool_result,omitempty"`
 	// Attachments is JSON (tables/charts) for UI rendering.
-	Attachments string    `gorm:"type:text" json:"attachments,omitempty"`
+	Attachments string `gorm:"type:text" json:"attachments,omitempty"`
 	// PlanJSON persists the proposed execution plan so history can render it.
 	PlanJSON string `gorm:"type:text" json:"plan,omitempty"`
 	// StatsJSON persists elapsed/token usage for the turn footer.
-	StatsJSON string `gorm:"type:text" json:"stats,omitempty"`
-	CreatedAt   time.Time `json:"created_at"`
+	StatsJSON string    `gorm:"type:text" json:"stats,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // ToolConfig toggles built-in tools and holds per-tool permission settings.
@@ -192,6 +192,7 @@ type LLMSetting struct {
 	EmbedAPIKey  string    `gorm:"size:500" json:"embed_api_key"`
 	EmbedModel   string    `gorm:"size:100" json:"embed_model"`
 	EmbedDim     int       `json:"embed_dim"`
+	ASRModel     string    `gorm:"size:100" json:"asr_model"`
 	UpdatedAt    time.Time `json:"updated_at"`
 }
 

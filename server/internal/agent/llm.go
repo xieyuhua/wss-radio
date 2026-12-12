@@ -21,6 +21,7 @@ type LLMConfig struct {
 	EmbeddingKey   string // defaults to APIKey
 	EmbeddingModel string
 	EmbeddingDim   int
+	ASRModel       string // transcription model, e.g. whisper-1
 	Timeout        time.Duration
 }
 

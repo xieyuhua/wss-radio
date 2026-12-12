@@ -6,6 +6,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"math"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 
 func main() {
 	http.HandleFunc("/v1/embeddings", embeddings)
+	http.HandleFunc("/v1/audio/transcriptions", transcriptions)
 	http.HandleFunc("/v1/chat/completions", chat)
 	log.Println("mock llm on :18090")
 	log.Fatal(http.ListenAndServe(":18090", nil))
@@ -30,7 +32,7 @@ func embed(text string) []float32 {
 	}
 	for i := range v {
 		h = h*1664525 + 1013904223
-		v[i] = float32(math.Sin(float64(h%1000)) )
+		v[i] = float32(math.Sin(float64(h % 1000)))
 	}
 	// normalize
 	var norm float64
@@ -44,6 +46,12 @@ func embed(text string) []float32 {
 		}
 	}
 	return v
+}
+
+func transcriptions(w http.ResponseWriter, r *http.Request) {
+	// Drain the multipart body, then return a canned transcript for testing.
+	_, _ = io.Copy(io.Discard, r.Body)
+	writeJSON(w, map[string]any{"text": "这是测试转写结果"})
 }
 
 func embeddings(w http.ResponseWriter, r *http.Request) {
