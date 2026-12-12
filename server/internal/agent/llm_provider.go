@@ -149,9 +149,31 @@ func (p *LLMProvider) RemoteModels(ctx context.Context, profileID uint64, upstre
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("模型列表返回 %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
 	}
-	// OpenAI shape: {"data":[{"id":"..."}]}. Some providers return a bare array
-	// or {"models":[...]} (Ollama); accept all three.
-	var openai struct {
+	names, err := parseModelList(raw)
+	if err != nil {
+		return nil, err
+	}
+	return names, nil
+}
+
+// parseModelList decodes the several shapes providers return for /models:
+// OpenAI `{"data":[{"id"}]}`, Ollama `{"models":[{"name"|"id"}]}`, and a bare
+// JSON array (either of strings or of `{"id"}` objects). Names are deduped and
+// sorted so the picker order is stable.
+func parseModelList(raw []byte) ([]string, error) {
+	var names []string
+	seen := map[string]bool{}
+	add := func(s string) {
+		s = strings.TrimSpace(s)
+		if s == "" || seen[s] {
+			return
+		}
+		seen[s] = true
+		names = append(names, s)
+	}
+
+	// Try the object shapes first.
+	var obj struct {
 		Data []struct {
 			ID string `json:"id"`
 		} `json:"data"`
@@ -160,26 +182,44 @@ func (p *LLMProvider) RemoteModels(ctx context.Context, profileID uint64, upstre
 			ID   string `json:"id"`
 		} `json:"models"`
 	}
-	if err := json.Unmarshal(raw, &openai); err != nil {
+	if err := json.Unmarshal(raw, &obj); err == nil {
+		for _, m := range obj.Data {
+			add(m.ID)
+		}
+		for _, m := range obj.Models {
+			if m.ID != "" {
+				add(m.ID)
+			} else {
+				add(m.Name)
+			}
+		}
+		if len(names) > 0 {
+			sort.Strings(names)
+			return names, nil
+		}
+	}
+
+	// Bare array: either ["a","b"] or [{"id":"a"}].
+	var arr []json.RawMessage
+	if err := json.Unmarshal(raw, &arr); err != nil {
 		return nil, fmt.Errorf("模型列表解析失败: %w", err)
 	}
-	var names []string
-	seen := map[string]bool{}
-	add := func(s string) {
-		if s == "" || seen[s] {
-			return
+	for _, item := range arr {
+		var s string
+		if err := json.Unmarshal(item, &s); err == nil {
+			add(s)
+			continue
 		}
-		seen[s] = true
-		names = append(names, s)
-	}
-	for _, m := range openai.Data {
-		add(m.ID)
-	}
-	for _, m := range openai.Models {
-		if m.ID != "" {
-			add(m.ID)
-		} else {
-			add(m.Name)
+		var o struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		}
+		if err := json.Unmarshal(item, &o); err == nil {
+			if o.ID != "" {
+				add(o.ID)
+			} else {
+				add(o.Name)
+			}
 		}
 	}
 	sort.Strings(names)
