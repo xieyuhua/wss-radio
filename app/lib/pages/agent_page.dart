@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/agent_service.dart';
 import '../services/session_store.dart';
+import '../widgets/agent_composer_sheet.dart';
 import '../widgets/agent_empty_view.dart';
 import '../widgets/agent_login_view.dart';
 import '../widgets/agent_message.dart';
@@ -391,109 +392,127 @@ class _AgentPageState extends State<AgentPage> {
     if (mounted) await _loadMeta();
   }
 
-  static const _roles = [
-    ('analyst', '数据分析专家', '擅长业务数据查询、统计与图表解读'),
-    ('ops', '运维专家', '擅长设备、录音与系统运行状态排查'),
-    ('admin', '管理专家', '可访问全部工具与知识库的管理视角'),
-    ('viewer', '访客模式', '只读问答，不执行敏感操作'),
-  ];
-
-  /// Expert picker opened from the shortcut bar, mirroring Yuanbao's 专家 entry.
-  void _showExperts() {
+  /// Leftmost pill above the composer, mirroring Yuanbao: opens one sheet that
+  /// merges new chat, history, expert role and model selection.
+  void _showComposerSheet() {
+    _loadMeta();
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text('选择专家',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-            ),
-            for (final (key, name, desc) in _roles)
-              ListTile(
-                leading: CircleAvatar(
-                  radius: 18,
-                  backgroundColor: const Color(0xFFEFF6FF),
-                  child: Icon(
-                    key == 'analyst'
-                        ? Icons.insights_outlined
-                        : key == 'ops'
-                            ? Icons.settings_suggest_outlined
-                            : key == 'admin'
-                                ? Icons.verified_user_outlined
-                                : Icons.person_outline,
-                    size: 18,
-                    color: const Color(0xFF2563EB),
-                  ),
-                ),
-                title: Text(name, style: const TextStyle(fontSize: 14)),
-                subtitle: Text(desc,
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
-                trailing: key == _roleKey
-                    ? const Icon(Icons.check, size: 18, color: Color(0xFF2563EB))
-                    : null,
-                onTap: () {
-                  Navigator.pop(ctx);
-                  setState(() => _roleKey = key);
-                  _inputFocus.requestFocus();
-                },
-              ),
-            const SizedBox(height: 8),
-          ],
-        ),
+      builder: (ctx) => ComposerSheet(
+        roleKey: _roleKey,
+        models: _models,
+        profileId: _profileId,
+        sessions: _sessions,
+        currentSessionId: _sessionId,
+        onRoleChanged: (k) {
+          setState(() => _roleKey = k);
+          Navigator.pop(ctx);
+          _inputFocus.requestFocus();
+        },
+        onModelChanged: (id) {
+          setState(() => _profileId = id);
+          Navigator.pop(ctx);
+          _inputFocus.requestFocus();
+        },
+        onNewChat: () {
+          Navigator.pop(ctx);
+          _newChat();
+          _inputFocus.requestFocus();
+        },
+        onOpenSession: (id) {
+          Navigator.pop(ctx);
+          _openSession(id);
+        },
+        onOpenAllSessions: () {
+          Navigator.pop(ctx);
+          _showSessions();
+        },
+        onOpenRecorder: () {
+          Navigator.pop(ctx);
+          _openRecorder();
+        },
+        onOpenSkills: () {
+          Navigator.pop(ctx);
+          _openSkills();
+        },
+        onDeleteSession: (id) async {
+          await _svc.deleteSession(id);
+          if (id == _sessionId) {
+            setState(() {
+              _sessionId = 0;
+              _msgs.clear();
+              _clarify = null;
+              _pendingPlan = null;
+            });
+          }
+          await _loadMeta();
+        },
       ),
-    );
+    ).then((_) {
+      // The sheet is stateless w.r.t. the page, so nothing else to sync.
+      if (mounted) setState(() {});
+    });
   }
 
-  /// Horizontal shortcut bar directly above the composer: 对话 / 专家 / 录音笔 / 技能.
+  /// Horizontal shortcut bar directly above the composer. The first pill is the
+  /// merged session/role/model entry; 录音笔 and 技能 remain separate pages.
   Widget _shortcutBar() {
     final primary = Theme.of(context).colorScheme.primary;
-    Widget item(IconData icon, String label, bool active, VoidCallback onTap) {
+    final role = agentRoleOf(_roleKey);
+    Widget item(IconData icon, String label, bool active, VoidCallback onTap,
+        {bool chevron = false}) {
       return InkWell(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(19),
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
           decoration: BoxDecoration(
-            color: active ? primary.withOpacity(0.10) : Colors.transparent,
-            borderRadius: BorderRadius.circular(18),
+            color: active
+                ? primary.withOpacity(0.08)
+                : const Color(0xFFF4F6F9),
+            borderRadius: BorderRadius.circular(19),
+            border: Border.all(
+                color: active
+                    ? primary.withOpacity(0.25)
+                    : const Color(0xFFE8ECF2)),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Icon(icon,
                 size: 16,
                 color: active ? primary : const Color(0xFF64748B)),
-            const SizedBox(width: 4),
+            const SizedBox(width: 5),
             Text(label,
                 style: TextStyle(
                   fontSize: 12.5,
-                  fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                  fontWeight: active ? FontWeight.w600 : FontWeight.w500,
                   color: active ? primary : const Color(0xFF475569),
                 )),
+            if (chevron) ...[
+              const SizedBox(width: 2),
+              Icon(Icons.keyboard_arrow_down,
+                  size: 16, color: active ? primary : const Color(0xFF94A3B8)),
+            ],
           ]),
         ),
       );
     }
 
     return SizedBox(
-      height: 36,
+      height: 38,
       child: ListView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 12),
         children: [
-          item(Icons.chat_bubble_outline, '对话', true, () {
-            _newChat();
-            _inputFocus.requestFocus();
-          }),
-          const SizedBox(width: 4),
-          item(Icons.workspace_premium_outlined, '专家', _roleKey != 'analyst',
-              _showExperts),
-          const SizedBox(width: 4),
+          // First pill is the merged entry: session + expert + model.
+          item(Icons.auto_awesome, role?.name ?? '对话', true,
+              _showComposerSheet, chevron: true),
+          const SizedBox(width: 8),
+          // Recording and skills were merged into the first pill's sheet in
+          // Yuanbao; keep quick access to them here as secondary entries.
           item(Icons.mic_none_outlined, '录音笔', false, _openRecorder),
-          const SizedBox(width: 4),
+          const SizedBox(width: 8),
           item(Icons.extension_outlined, '技能', false, _openSkills),
         ],
       ),
@@ -507,20 +526,6 @@ class _AgentPageState extends State<AgentPage> {
       appBar: AppBar(
         title: const Text('智能助手'),
         actions: [
-          ModelSelector(
-            models: _models,
-            value: _profileId,
-            onChanged: (id) => setState(() => _profileId = id),
-          ),
-          IconButton(
-            tooltip: '历史会话',
-            icon: const Icon(Icons.history),
-            onPressed: _showSessions,
-          ),
-          IconButton(
-              tooltip: '新会话',
-              icon: const Icon(Icons.add_comment_outlined),
-              onPressed: _newChat),
           IconButton(
               tooltip: '模型配置',
               icon: const Icon(Icons.tune),
@@ -533,6 +538,7 @@ class _AgentPageState extends State<AgentPage> {
             child: _msgs.isEmpty
                 ? EmptyView(
                     hot: _hot,
+                    roleName: agentRoleName(_roleKey),
                     onPick: (q) {
                       _input.text = q;
                       _send();
@@ -569,54 +575,85 @@ class _AgentPageState extends State<AgentPage> {
                 _shortcutBar(),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Expanded(
-                        child: TextField(
+                  // Yuanbao composer: one grey rounded panel with the text
+                  // field on top and actions (voice / send) below-right.
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 8, 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF4F6F9),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: const Color(0xFFE8ECF2)),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        TextField(
                           controller: _input,
                           focusNode: _inputFocus,
                           minLines: 1,
                           maxLines: 4,
+                          style: const TextStyle(fontSize: 14.5, height: 1.4),
                           decoration: InputDecoration(
                             hintText: _recording
                                 ? '录音中，点击麦克风停止并转写…'
-                                : '输入问题…',
+                                : '发消息或按住说话…',
+                            hintStyle: TextStyle(
+                                fontSize: 14.5, color: Colors.grey.shade500),
                             isDense: true,
-                            border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(12)),
+                            border: InputBorder.none,
                             contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 14, vertical: 12),
+                                vertical: 6),
                           ),
                           onSubmitted: (_) => _send(),
                         ),
-                      ),
-                      const SizedBox(width: 6),
-                      // Voice input: tap to record, tap again to transcribe into the box.
-                      IconButton.filledTonal(
-                        tooltip: _recording ? '停止并转写' : '语音输入',
-                        onPressed: _streaming ? null : _toggleVoice,
-                        icon: _transcribing
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(strokeWidth: 2))
-                            : Icon(_recording ? Icons.stop_circle : Icons.mic),
-                        color: _recording
-                            ? Theme.of(context).colorScheme.error
-                            : null,
-                      ),
-                      const SizedBox(width: 6),
-                      IconButton.filled(
-                        onPressed: _streaming ? null : () => _send(),
-                        icon: _streaming
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(strokeWidth: 2))
-                            : const Icon(Icons.send),
-                      ),
-                    ],
+                        const SizedBox(height: 2),
+                        Row(
+                          children: [
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              tooltip: '语音输入',
+                              onPressed: _streaming ? null : _toggleVoice,
+                              icon: _transcribing
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2))
+                                  : Icon(
+                                      _recording
+                                          ? Icons.stop_circle
+                                          : Icons.mic_none,
+                                      size: 20),
+                              color: _recording
+                                  ? Theme.of(context).colorScheme.error
+                                  : const Color(0xFF64748B),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              tooltip: '更多',
+                              onPressed: _showComposerSheet,
+                              icon: const Icon(Icons.add_circle_outline,
+                                  size: 20),
+                              color: const Color(0xFF64748B),
+                            ),
+                            const Spacer(),
+                            IconButton.filled(
+                              visualDensity: VisualDensity.compact,
+                              onPressed: _streaming ? null : () => _send(),
+                              icon: _streaming
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Colors.white))
+                                  : const Icon(Icons.arrow_upward, size: 20),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],
