@@ -41,6 +41,7 @@ class _AgentPageState extends State<AgentPage> {
   Map<String, dynamic>? _pendingPlan;
   String _pendingPlanInput = '';
   final _input = TextEditingController();
+  final _inputFocus = FocusNode();
   // Voice dictation state.
   final AudioRecorder _voiceRecorder = AudioRecorder();
   bool _recording = false;
@@ -370,9 +371,133 @@ class _AgentPageState extends State<AgentPage> {
   @override
   void dispose() {
     _input.dispose();
+    _inputFocus.dispose();
     _scroll.dispose();
     _voiceRecorder.dispose();
     super.dispose();
+  }
+
+  /// Opens the full-screen recorder page, then refreshes the session list
+  /// because a new note may have been created.
+  Future<void> _openRecorder() async {
+    await Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const AiRecorderPage()));
+    if (mounted) await _loadMeta();
+  }
+
+  Future<void> _openSkills() async {
+    await Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const SkillsPage()));
+    if (mounted) await _loadMeta();
+  }
+
+  static const _roles = [
+    ('analyst', '数据分析专家', '擅长业务数据查询、统计与图表解读'),
+    ('ops', '运维专家', '擅长设备、录音与系统运行状态排查'),
+    ('admin', '管理专家', '可访问全部工具与知识库的管理视角'),
+    ('viewer', '访客模式', '只读问答，不执行敏感操作'),
+  ];
+
+  /// Expert picker opened from the shortcut bar, mirroring Yuanbao's 专家 entry.
+  void _showExperts() {
+    showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text('选择专家',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+            ),
+            for (final (key, name, desc) in _roles)
+              ListTile(
+                leading: CircleAvatar(
+                  radius: 18,
+                  backgroundColor: const Color(0xFFEFF6FF),
+                  child: Icon(
+                    key == 'analyst'
+                        ? Icons.insights_outlined
+                        : key == 'ops'
+                            ? Icons.settings_suggest_outlined
+                            : key == 'admin'
+                                ? Icons.verified_user_outlined
+                                : Icons.person_outline,
+                    size: 18,
+                    color: const Color(0xFF2563EB),
+                  ),
+                ),
+                title: Text(name, style: const TextStyle(fontSize: 14)),
+                subtitle: Text(desc,
+                    style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
+                trailing: key == _roleKey
+                    ? const Icon(Icons.check, size: 18, color: Color(0xFF2563EB))
+                    : null,
+                onTap: () {
+                  Navigator.pop(ctx);
+                  setState(() => _roleKey = key);
+                  _inputFocus.requestFocus();
+                },
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Horizontal shortcut bar directly above the composer: 对话 / 专家 / 录音笔 / 技能.
+  Widget _shortcutBar() {
+    final primary = Theme.of(context).colorScheme.primary;
+    Widget item(IconData icon, String label, bool active, VoidCallback onTap) {
+      return InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: active ? primary.withOpacity(0.10) : Colors.transparent,
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon,
+                size: 16,
+                color: active ? primary : const Color(0xFF64748B)),
+            const SizedBox(width: 4),
+            Text(label,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                  color: active ? primary : const Color(0xFF475569),
+                )),
+          ]),
+        ),
+      );
+    }
+
+    return SizedBox(
+      height: 36,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        children: [
+          item(Icons.chat_bubble_outline, '对话', true, () {
+            _newChat();
+            _inputFocus.requestFocus();
+          }),
+          const SizedBox(width: 4),
+          item(Icons.workspace_premium_outlined, '专家', _roleKey != 'analyst',
+              _showExperts),
+          const SizedBox(width: 4),
+          item(Icons.mic_none_outlined, '录音笔', false, _openRecorder),
+          const SizedBox(width: 4),
+          item(Icons.extension_outlined, '技能', false, _openSkills),
+        ],
+      ),
+    );
   }
 
   @override
@@ -382,38 +507,10 @@ class _AgentPageState extends State<AgentPage> {
       appBar: AppBar(
         title: const Text('智能助手'),
         actions: [
-          DropdownButton<String>(
-            value: _roleKey,
-            underline: const SizedBox(),
-            items: const [
-              DropdownMenuItem(value: 'analyst', child: Text('数据分析')),
-              DropdownMenuItem(value: 'ops', child: Text('运维')),
-              DropdownMenuItem(value: 'admin', child: Text('管理员')),
-              DropdownMenuItem(value: 'viewer', child: Text('访客')),
-            ],
-            onChanged: (v) => setState(() => _roleKey = v ?? 'analyst'),
-          ),
           ModelSelector(
             models: _models,
             value: _profileId,
             onChanged: (id) => setState(() => _profileId = id),
-          ),
-          PopupMenuButton<String>(
-            tooltip: '更多',
-            icon: const Icon(Icons.apps),
-            onSelected: (v) {
-              if (v == 'recorder') {
-                Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) => const AiRecorderPage()));
-              } else if (v == 'skills') {
-                Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) => const SkillsPage()));
-              }
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'recorder', child: Text('AI 录音笔')),
-              PopupMenuItem(value: 'skills', child: Text('技能')),
-            ],
           ),
           IconButton(
             tooltip: '历史会话',
@@ -465,52 +562,64 @@ class _AgentPageState extends State<AgentPage> {
             ),
           SafeArea(
             top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _input,
-                      minLines: 1,
-                      maxLines: 4,
-                      decoration: InputDecoration(
-                        hintText: '输入问题…',
-                        isDense: true,
-                        border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12)),
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Yuanbao-style shortcut bar sits directly above the composer.
+                _shortcutBar(),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _input,
+                          focusNode: _inputFocus,
+                          minLines: 1,
+                          maxLines: 4,
+                          decoration: InputDecoration(
+                            hintText: _recording
+                                ? '录音中，点击麦克风停止并转写…'
+                                : '输入问题…',
+                            isDense: true,
+                            border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12)),
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 12),
+                          ),
+                          onSubmitted: (_) => _send(),
+                        ),
                       ),
-                      onSubmitted: (_) => _send(),
-                    ),
+                      const SizedBox(width: 6),
+                      // Voice input: tap to record, tap again to transcribe into the box.
+                      IconButton.filledTonal(
+                        tooltip: _recording ? '停止并转写' : '语音输入',
+                        onPressed: _streaming ? null : _toggleVoice,
+                        icon: _transcribing
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2))
+                            : Icon(_recording ? Icons.stop_circle : Icons.mic),
+                        color: _recording
+                            ? Theme.of(context).colorScheme.error
+                            : null,
+                      ),
+                      const SizedBox(width: 6),
+                      IconButton.filled(
+                        onPressed: _streaming ? null : () => _send(),
+                        icon: _streaming
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2))
+                            : const Icon(Icons.send),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 6),
-                  // Voice input: tap to record, tap again to transcribe into the box.
-                  IconButton.filledTonal(
-                    tooltip: _recording ? '停止并转写' : '语音输入',
-                    onPressed: _streaming ? null : _toggleVoice,
-                    icon: _transcribing
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2))
-                        : Icon(_recording ? Icons.stop_circle : Icons.mic),
-                    color: _recording ? Theme.of(context).colorScheme.error : null,
-                  ),
-                  const SizedBox(width: 6),
-                  IconButton.filled(
-                    onPressed: _streaming ? null : () => _send(),
-                    icon: _streaming
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Icon(Icons.send),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ],
