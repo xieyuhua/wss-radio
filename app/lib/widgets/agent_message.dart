@@ -190,8 +190,13 @@ class Bubble extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (msg.reasoning.isNotEmpty)
-            ReasoningRow(reasoning: msg.reasoning, live: live),
+          // Reasoning + tool runs share one collapsible block (Yuanbao style).
+          if (msg.reasoning.isNotEmpty || msg.tools.isNotEmpty)
+            ProcessPanel(
+              reasoning: msg.reasoning,
+              tools: msg.tools,
+              live: live,
+            ),
           if (msg.plan != null) PlanBox(plan: msg.plan!),
           if (msg.content.isNotEmpty)
             Padding(
@@ -203,7 +208,6 @@ class Bubble extends StatelessWidget {
               ),
             ),
           if (msg.attachments != null) Attachments(atts: msg.attachments!),
-          if (msg.tools.isNotEmpty) ToolPanel(tools: msg.tools, live: live),
           if (msg.related.isNotEmpty)
             RelatedQuestions(
               questions: msg.related,
@@ -288,19 +292,26 @@ class RelatedQuestions extends StatelessWidget {
   }
 }
 
-/// "思考过程" block: a violet accent bar, animated live pulse while streaming,
-/// and a scrollable body with the model's reasoning. Expanded by default while
-/// the turn is running so the thinking is visible as it happens.
-class ReasoningRow extends StatefulWidget {
-  const ReasoningRow({super.key, required this.reasoning, this.live = false});
+/// One combined "思考与工具" block, mirroring Yuanbao: the model's reasoning
+/// and its tool runs live in a single collapsible panel. It stays expanded
+/// while the turn is streaming and collapses into one compact summary line
+/// once the answer is complete.
+class ProcessPanel extends StatefulWidget {
+  const ProcessPanel({
+    super.key,
+    required this.reasoning,
+    required this.tools,
+    this.live = false,
+  });
   final String reasoning;
+  final List<Map<String, dynamic>> tools;
   final bool live;
 
   @override
-  State<ReasoningRow> createState() => ReasoningRowState();
+  State<ProcessPanel> createState() => ProcessPanelState();
 }
 
-class ReasoningRowState extends State<ReasoningRow> {
+class ProcessPanelState extends State<ProcessPanel> {
   bool _open = false;
   // Once the user toggles manually, live state no longer overrides the choice.
   bool _touched = false;
@@ -312,16 +323,42 @@ class ReasoningRowState extends State<ReasoningRow> {
   }
 
   @override
-  void didUpdateWidget(covariant ReasoningRow oldWidget) {
+  void didUpdateWidget(covariant ProcessPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // Auto-collapse when the turn finishes, auto-expand while it runs.
     if (!_touched && widget.live != oldWidget.live) {
       _open = widget.live;
     }
   }
 
+  bool get _toolsRunning =>
+      widget.tools.any((t) => t['preview'] == '调用中…');
+
   @override
   Widget build(BuildContext context) {
     const accent = Color(0xFF7C3AED);
+    final hasReasoning = widget.reasoning.isNotEmpty;
+    final hasTools = widget.tools.isNotEmpty;
+    if (!hasReasoning && !hasTools) return const SizedBox.shrink();
+
+    final totalMs = widget.tools.fold<int>(
+        0, (a, t) => a + ((t['elapsed_ms'] as num?)?.toInt() ?? 0));
+
+    // Header text: live state takes precedence, else a completed summary.
+    final running = widget.live || _toolsRunning;
+    String liveLabel;
+    if (!running) {
+      final parts = <String>[];
+      if (hasReasoning) parts.add('思考 ${widget.reasoning.characters.length} 字');
+      if (hasTools) {
+        parts.add('工具 ${widget.tools.length} 次');
+        if (totalMs > 0) parts.add('共 ${fmtElapsed(totalMs)}');
+      }
+      liveLabel = parts.join(' · ');
+    } else {
+      liveLabel = _toolsRunning || hasTools ? '正在调用工具…' : '正在思考…';
+    }
+
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
@@ -342,22 +379,21 @@ class ReasoningRowState extends State<ReasoningRow> {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
               child: Row(
                 children: [
-                  if (widget.live)
+                  if (running)
                     const _PulsingDot(color: accent)
                   else
                     const Icon(Icons.lightbulb_outline,
                         size: 15, color: accent),
                   const SizedBox(width: 7),
-                  Text(widget.live ? '正在思考…' : '思考过程',
-                      style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: accent)),
-                  const SizedBox(width: 8),
-                  Text('${widget.reasoning.characters.length} 字',
-                      style: TextStyle(
-                          fontSize: 10.5, color: accent.withOpacity(0.55))),
-                  const Spacer(),
+                  Expanded(
+                    child: Text(running ? liveLabel : '思考与工具 · $liveLabel',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: accent)),
+                  ),
                   AnimatedRotation(
                     turns: _open ? 0.5 : 0,
                     duration: const Duration(milliseconds: 150),
@@ -368,27 +404,35 @@ class ReasoningRowState extends State<ReasoningRow> {
               ),
             ),
           ),
-          if (_open)
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-              padding: const EdgeInsets.all(10),
-              constraints: const BoxConstraints(maxHeight: 260),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(9),
-                border: Border.all(color: const Color(0xFFF1EAFB)),
-              ),
-              child: SingleChildScrollView(
-                child: Text(
-                  widget.reasoning,
-                  style: const TextStyle(
-                      fontSize: 12.5,
-                      height: 1.6,
-                      color: Color(0xFF4B5563)),
+          if (_open) ...[
+            if (hasReasoning)
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                padding: const EdgeInsets.all(10),
+                constraints: const BoxConstraints(maxHeight: 240),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(color: const Color(0xFFF1EAFB)),
+                ),
+                child: SingleChildScrollView(
+                  child: Text(
+                    widget.reasoning,
+                    style: const TextStyle(
+                        fontSize: 12.5,
+                        height: 1.6,
+                        color: Color(0xFF4B5563)),
+                  ),
                 ),
               ),
-            ),
+            if (hasTools)
+              Padding(
+                padding: EdgeInsets.fromLTRB(8, 0, 8, hasReasoning ? 8 : 0),
+                child: _ToolTimeline(tools: widget.tools),
+              ),
+            const SizedBox(height: 8),
+          ],
         ],
       ),
     );
@@ -502,35 +546,11 @@ class Attachments extends StatelessWidget {
 }
 
 
-/// "工具调用" block: a cyan accent header with a live spinner, and a timeline of
-/// tool runs (icon, name, elapsed badge, result preview). Expanded while the
-/// turn is running so each call shows up as it happens.
-class ToolPanel extends StatefulWidget {
-  const ToolPanel({super.key, required this.tools, this.live = false});
+/// Timeline of tool runs rendered inside [ProcessPanel]: a state dot, a
+/// per-tool icon, the elapsed badge and a short result preview.
+class _ToolTimeline extends StatelessWidget {
+  const _ToolTimeline({required this.tools});
   final List<Map<String, dynamic>> tools;
-  final bool live;
-
-  @override
-  State<ToolPanel> createState() => ToolPanelState();
-}
-
-class ToolPanelState extends State<ToolPanel> {
-  bool _open = false;
-  bool _touched = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _open = widget.live;
-  }
-
-  @override
-  void didUpdateWidget(covariant ToolPanel oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!_touched && widget.live != oldWidget.live) {
-      _open = widget.live;
-    }
-  }
 
   static const _accent = Color(0xFF0891B2);
 
@@ -577,171 +597,106 @@ class ToolPanelState extends State<ToolPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final tools = widget.tools;
-    final totalMs = tools.fold<int>(
-        0, (a, t) => a + ((t['elapsed_ms'] as num?)?.toInt() ?? 0));
-    final running = widget.live || tools.any((t) => t['preview'] == '调用中…');
-
-    return Container(
-      margin: const EdgeInsets.only(top: 10),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF0FAFD),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFD3EEF6)),
-      ),
-      child: Column(
-        children: [
-          InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: () => setState(() {
-              _touched = true;
-              _open = !_open;
-            }),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-              child: Row(
+    return Column(
+      children: tools.asMap().entries.map((e) {
+        final t = e.value;
+        final ms = (t['elapsed_ms'] as num?)?.toInt();
+        final preview = t['preview'];
+        final isRunning = preview == '调用中…';
+        final failed = (t['error'] as String?)?.isNotEmpty == true;
+        final last = e.key == tools.length - 1;
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Timeline rail: dot + connector line.
+            SizedBox(
+              width: 18,
+              child: Column(
                 children: [
-                  if (running)
-                    const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2, color: _accent),
-                    )
-                  else
-                    const Icon(Icons.build_circle_outlined,
-                        size: 16, color: _accent),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                        '${running ? '正在调用工具' : '工具调用'} ${tools.length} 次'
-                        '${totalMs > 0 ? ' · 共 ${fmtElapsed(totalMs)}' : ''}',
-                        style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: _accent)),
+                  Container(
+                    margin: const EdgeInsets.only(top: 4),
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: failed
+                          ? const Color(0xFFEF4444)
+                          : isRunning
+                              ? _accent
+                              : const Color(0xFF22C55E),
+                    ),
                   ),
-                  AnimatedRotation(
-                    turns: _open ? 0.5 : 0,
-                    duration: const Duration(milliseconds: 150),
-                    child: Icon(Icons.keyboard_arrow_down,
-                        size: 20, color: _accent.withOpacity(0.7)),
-                  ),
+                  if (!last)
+                    Container(
+                      width: 1.5,
+                      height: 30,
+                      color: const Color(0xFFD3EEF6),
+                    ),
                 ],
               ),
             ),
-          ),
-          if (_open)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-              child: Column(
-                children: tools.asMap().entries.map((e) {
-                  final t = e.value;
-                  final ms = (t['elapsed_ms'] as num?)?.toInt();
-                  final preview = t['preview'];
-                  final isRunning = preview == '调用中…';
-                  final failed = (t['error'] as String?)?.isNotEmpty == true;
-                  final last = e.key == tools.length - 1;
-                  return Row(
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(top: 1, bottom: 6),
+                child: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xFFE3F2F8)),
+                  ),
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Timeline rail: dot + connector line.
-                      SizedBox(
-                        width: 18,
-                        child: Column(
-                          children: [
-                            Container(
-                              margin: const EdgeInsets.only(top: 4),
-                              width: 8,
-                              height: 8,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: failed
-                                    ? const Color(0xFFEF4444)
-                                    : isRunning
-                                        ? _accent
-                                        : const Color(0xFF22C55E),
-                              ),
-                            ),
-                            if (!last)
-                              Container(
-                                width: 1.5,
-                                height: 30,
-                                color: const Color(0xFFD3EEF6),
-                              ),
-                          ],
-                        ),
-                      ),
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.only(top: 1, bottom: 6),
-                          child: Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(8),
-                              border:
-                                  Border.all(color: const Color(0xFFE3F2F8)),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Icon(_iconFor('${t['name']}'),
-                                        size: 14, color: _accent),
-                                    const SizedBox(width: 5),
-                                    Expanded(
-                                      child: Text('${t['name']}',
-                                          style: const TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w600,
-                                              color: Color(0xFF0F172A))),
-                                    ),
-                                    if (isRunning)
-                                      const Text('运行中…',
-                                          style: TextStyle(
-                                              fontSize: 10.5,
-                                              color: _accent))
-                                    else if (ms != null)
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 5, vertical: 1),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFFE0F2FE),
-                                          borderRadius:
-                                              BorderRadius.circular(5),
-                                        ),
-                                        child: Text(fmtElapsed(ms),
-                                            style: const TextStyle(
-                                                fontSize: 10,
-                                                color: _accent)),
-                                      ),
-                                  ],
-                                ),
-                                if (preview != null && !isRunning)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 4),
-                                    child: Text('$preview',
-                                        maxLines: 3,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                            fontSize: 11,
-                                            height: 1.45,
-                                            color: Color(0xFF64748B))),
-                                  ),
-                              ],
-                            ),
+                      Row(
+                        children: [
+                          Icon(_iconFor('${t['name']}'),
+                              size: 14, color: _accent),
+                          const SizedBox(width: 5),
+                          Expanded(
+                            child: Text('${t['name']}',
+                                style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF0F172A))),
                           ),
-                        ),
+                          if (isRunning)
+                            const Text('运行中…',
+                                style: TextStyle(
+                                    fontSize: 10.5, color: _accent))
+                          else if (ms != null)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 5, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFE0F2FE),
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                              child: Text(fmtElapsed(ms),
+                                  style: const TextStyle(
+                                      fontSize: 10, color: _accent)),
+                            ),
+                        ],
                       ),
+                      if (preview != null && !isRunning)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text('$preview',
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontSize: 11,
+                                  height: 1.45,
+                                  color: Color(0xFF64748B))),
+                        ),
                     ],
-                  );
-                }).toList(),
+                  ),
+                ),
               ),
             ),
-        ],
-      ),
+          ],
+        );
+      }).toList(),
     );
   }
 }

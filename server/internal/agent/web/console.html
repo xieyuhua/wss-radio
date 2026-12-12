@@ -946,34 +946,45 @@ function bubbleHtml(m, idx){
   // Related follow-up questions render at the end of the card.
   if (m.plan) html += planHtml(m.plan);
   var live = S.streaming && idx === S.msgs.length-1;
-  if (m.reasoning) {
-    var open = (live || idx === S.msgs.length-1) ? ' open' : '';
-    html += '<details class="think'+(live?' live':'')+'"'+open+'>' +
-      '<summary>'+(live?'<span class="dot"></span>正在思考…':'💡 思考过程') +
-      '<span class="cnt">'+m.reasoning.length+' 字</span><span class="chev">▾</span></summary>' +
-      '<div class="body">'+esc(m.reasoning)+'</div></details>';
+  // One combined "thinking & tools" block, collapsed into a summary once done.
+  var hasReason = !!(m.reasoning && m.reasoning.length);
+  var hasTools = !!(m.tools && m.tools.length);
+  if (hasReason || hasTools) {
+    var running = live || (hasTools && m.tools.some(function(t){ return t.preview === '调用中…'; }));
+    var totalMs = hasTools ? m.tools.reduce(function(a,t){ return a + (t.elapsed_ms||0); }, 0) : 0;
+    var summary;
+    if (running) {
+      summary = (hasTools && m.tools.some(function(t){ return t.preview === '调用中…'; }))
+        ? '正在调用工具…' : '正在思考…';
+    } else {
+      var parts = [];
+      if (hasReason) parts.push('思考 '+m.reasoning.length+' 字');
+      if (hasTools) {
+        parts.push('工具 '+m.tools.length+' 次');
+        if (totalMs > 0) parts.push('共 '+fmtMs(totalMs));
+      }
+      summary = '思考与工具 · ' + parts.join(' · ');
+    }
+    var open = (live || running) ? ' open' : '';
+    var body = '';
+    if (hasReason) body += '<div class="body">'+esc(m.reasoning)+'</div>';
+    if (hasTools) {
+      body += m.tools.map(function(t, i){
+        var isRun = t.preview === '调用中…';
+        var dotCls = isRun ? 'run' : (t.error ? 'err' : '');
+        var ms = (t.elapsed_ms!=null && !isRun) ? '<span class="ms">'+fmtMs(t.elapsed_ms)+'</span>' : '';
+        var line = (i < m.tools.length-1) ? '<div class="line"></div>' : '';
+        return '<div class="toolitem"><div class="rail"><div class="d '+dotCls+'"></div>'+line+'</div>' +
+          '<div class="card"><div class="tname"><span>🔧 '+esc(t.name)+'</span>'+ms+'</div>' +
+          (!isRun ? '<div class="tprev">'+esc(t.preview||'')+'</div>' : '') + '</div></div>';
+      }).join('');
+    }
+    html += '<details class="think'+(running?' live':'')+'"'+open+'>' +
+      '<summary>'+(running?'<span class="dot"></span>':'💡 ')+esc(summary)+
+      '<span class="chev">▾</span></summary>' + body + '</details>';
   }
   if (m.content) html += '<div class="md">'+renderMd(m.content)+'</div>';
   if (m.attachments) html += renderAttachments(m.attachments, idx);
-  // Tool timeline: expanded while running, collapsible afterwards.
-  if (m.tools && m.tools.length) {
-    var totalMs = m.tools.reduce(function(a,t){ return a + (t.elapsed_ms||0); }, 0);
-    var running = m.tools.some(function(t){ return t.preview === '调用中…'; });
-    var items = m.tools.map(function(t, i){
-      var isRun = t.preview === '调用中…';
-      var dotCls = isRun ? 'run' : (t.error ? 'err' : '');
-      var ms = (t.elapsed_ms!=null && !isRun) ? '<span class="ms">'+t.elapsed_ms+'ms</span>' : '';
-      var line = (i < m.tools.length-1) ? '<div class="line"></div>' : '';
-      return '<div class="toolitem"><div class="rail"><div class="d '+dotCls+'"></div>'+line+'</div>' +
-        '<div class="card"><div class="tname"><span>🔧 '+esc(t.name)+'</span>'+ms+'</div>' +
-        (!isRun ? '<div class="tprev">'+esc(t.preview||'')+'</div>' : '') + '</div></div>';
-    }).join('');
-    var open2 = (live || running) ? ' open' : '';
-    html += '<details class="tools"'+open2+'><summary>' +
-      (running?'<span class="spin"></span>正在调用工具':'🔧 工具调用') + ' '+m.tools.length+' 次' +
-      (totalMs>0?' · 共 '+fmtMs(totalMs):'') +
-      '<span class="chev">▾</span></summary>'+items+'</details>';
-  }
   if (m.related && m.related.length) {
     html += '<div class="related"><div class="rt">✦ 猜你想问</div><div class="chips">' +
       m.related.map(function(q){

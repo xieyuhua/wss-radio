@@ -67,28 +67,42 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('live reasoning auto-expands, collapsed after finish',
+  testWidgets('live reasoning+tools expand, then collapse into one summary',
       (tester) async {
     final m = Msg(
         role: 'assistant', content: '答', reasoning: '这是模型的思考内容');
-    await _pump(tester, m, live: true);
-    expect(find.text('正在思考…'), findsOneWidget);
-    expect(find.text('这是模型的思考内容'), findsOneWidget);
-
-    await _pump(tester, m, live: false);
-    expect(find.text('思考过程'), findsOneWidget);
-    expect(find.text('这是模型的思考内容'), findsNothing);
-  });
-
-  testWidgets('tool panel shows timeline entries when live', (tester) async {
-    final m = Msg(role: 'assistant', content: '答');
     m.tools.addAll([
       {'name': 'kb_query', 'preview': '命中 3 条', 'elapsed_ms': 120},
-      {'name': 'chart', 'preview': '已生成图表。', 'elapsed_ms': 8},
     ]);
     await _pump(tester, m, live: true);
+    // Live: the combined header shows a running state and body is open.
+    expect(find.textContaining('正在'), findsWidgets);
+    expect(find.text('这是模型的思考内容'), findsOneWidget);
     expect(find.text('kb_query'), findsOneWidget);
-    expect(find.text('chart'), findsOneWidget);
-    expect(find.text('120ms'), findsOneWidget);
+
+    // Finished: it collapses to a single summary line, body hidden.
+    await _pump(tester, m, live: false);
+    expect(find.textContaining('思考与工具'), findsOneWidget);
+    expect(find.text('这是模型的思考内容'), findsNothing);
+    expect(find.text('kb_query'), findsNothing);
+  });
+
+  testWidgets('finished tool-only turn shows a compact summary', (tester) async {
+    final m = Msg(role: 'assistant', content: '答');
+    m.tools.addAll([
+      {'name': 'chart', 'preview': '已生成图表。', 'elapsed_ms': 8},
+    ]);
+    await _pump(tester, m, live: false);
+    expect(find.textContaining('工具 1 次'), findsOneWidget);
+    expect(find.text('chart'), findsNothing);
+  });
+
+  testWidgets('tapping the summary expands it manually', (tester) async {
+    final m = Msg(role: 'assistant', content: '答', reasoning: '思考内容');
+    await _pump(tester, m, live: false);
+    expect(find.text('思考内容'), findsNothing);
+    await tester.tap(find.textContaining('思考与工具'));
+    await tester.pump();
+    expect(find.text('思考内容'), findsOneWidget);
   });
 }
