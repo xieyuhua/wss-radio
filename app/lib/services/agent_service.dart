@@ -35,6 +35,14 @@ class AgentService extends ChangeNotifier {
     return resp.data as Map<String, dynamic>;
   }
 
+  Future<void> deleteSession(int id) async {
+    await _dio.delete('/api/agent/sessions/$id', options: Options(headers: _auth));
+  }
+
+  Future<void> deleteAllSessions() async {
+    await _dio.delete('/api/agent/sessions', options: Options(headers: _auth));
+  }
+
   Future<List<Map<String, dynamic>>> sessions() async {
     final resp = await _dio.get('/api/agent/sessions', options: Options(headers: _auth));
     return (resp.data['items'] as List).cast<Map<String, dynamic>>();

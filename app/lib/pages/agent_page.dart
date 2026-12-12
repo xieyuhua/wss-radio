@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
@@ -8,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/agent_service.dart';
 import '../services/session_store.dart';
+import 'agent_sessions_page.dart';
 
 /// A lightweight message shown in the agent chat.
 class _Msg {
@@ -39,6 +41,8 @@ class _AgentPageState extends State<AgentPage> {
   String _roleKey = 'analyst';
   bool _streaming = false;
   Map<String, dynamic>? _clarify;
+  Map<String, dynamic>? _pendingPlan;
+  String _pendingPlanInput = '';
   final _input = TextEditingController();
   final _scroll = ScrollController();
 
@@ -159,7 +163,6 @@ class _AgentPageState extends State<AgentPage> {
       bool planApproved = false,
       String extra = ''}) async {
     if (_streaming) return;
-    (String, String)? pendingResume;
     final isClarify = clarifyAnswer != null && _clarify != null;
     _clarify = null;
     final shown = isClarify
@@ -238,16 +241,12 @@ class _AgentPageState extends State<AgentPage> {
         if (assistant.content.isEmpty) {
           assistant.content = plan['summary'] as String? ?? '';
         }
+        // Show the inline confirmation panel above the input instead of a modal.
+        setState(() {
+          _pendingPlan = plan;
+          _pendingPlanInput = text;
+        });
         _scrollDown();
-        final result = await showDialog<_PlanResult>(
-          context: context,
-          builder: (_) => _PlanDialog(plan: plan),
-        );
-        if (result != null && result.approved && mounted) {
-          // Defer until _streaming is cleared (see finally), otherwise the
-          // guard at the top of _runTurn would drop this call.
-          pendingResume = (text, result.extra);
-        }
       } else if (pending != null && mounted) {
         setState(() {
           _clarify = pending;
@@ -264,12 +263,19 @@ class _AgentPageState extends State<AgentPage> {
         _loadMeta();
       }
     }
-    // Resume the same turn with the approved plan, now that streaming is off.
-    final resume = pendingResume;
-    if (resume != null && mounted) {
-      await _runTurn(resume.$1, planApproved: true, extra: resume.$2);
-    }
   }
+
+  /// Called by the inline plan panel when the user confirms.
+  Future<void> _approvePlan(String extra) async {
+    final input = _pendingPlanInput;
+    setState(() => _pendingPlan = null);
+    if (extra.isNotEmpty) {
+      _msgs.add(_Msg(role: 'user', content: '（确认条件）$extra'));
+    }
+    await _runTurn(input, planApproved: true, extra: extra);
+  }
+
+  void _cancelPlan() => setState(() => _pendingPlan = null);
 
   void _scrollDown() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -338,18 +344,26 @@ class _AgentPageState extends State<AgentPage> {
                 : ListView.builder(
                     controller: _scroll,
                     padding: const EdgeInsets.all(14),
-                    itemCount: _msgs.length + (_clarify != null ? 1 : 0),
-                    itemBuilder: (context, i) {
-                      if (_clarify != null && i == _msgs.length) {
-                        return _ClarifyPrompt(
-                          clarify: _clarify!,
-                          onOpen: () => _openClarifyDialog(_clarify!),
-                        );
-                      }
-                      return _Bubble(msg: _msgs[i]);
-                    },
+                    itemCount: _msgs.length,
+                    itemBuilder: (context, i) => _Bubble(msg: _msgs[i]),
                   ),
           ),
+          // Inline confirmation panels stack above the input, full width.
+          if (_pendingPlan != null)
+            _InlinePlanPanel(
+              plan: _pendingPlan!,
+              onCancel: _cancelPlan,
+              onApprove: _approvePlan,
+            ),
+          if (_clarify != null)
+            _InlineClarifyPanel(
+              clarify: _clarify!,
+              onCancel: () => setState(() => _clarify = null),
+              onSubmit: (answer) {
+                setState(() => _clarify = null);
+                _send(clarifyAnswer: answer);
+              },
+            ),
           SafeArea(
             top: false,
             child: Padding(
@@ -406,36 +420,43 @@ class _AgentPageState extends State<AgentPage> {
     }
   }
 
-  /// Shows a modal that collects the answer according to the clarify type
-  /// (single / multiple / text / confirm), then continues the conversation.
-  Future<void> _openClarifyDialog(Map<String, dynamic> clarify) async {
-    final answer = await showDialog<String>(
-      context: context,
-      builder: (_) => _ClarifyDialog(clarify: clarify),
-    );
-    if (answer == null || answer.trim().isEmpty) return;
-    setState(() => _input.text = answer);
-    _send(clarifyAnswer: answer);
-  }
-
-  void _showSessions() {
-    showModalBottomSheet(
-      context: context,
-      builder: (ctx) => ListView(
-        children: [
-          const ListTile(title: Text('历史会话'), dense: true),
-          ..._sessions.map((s) => ListTile(
-                title: Text(s['title'] as String? ?? '新会话', maxLines: 1),
-                subtitle: Text(s['role_key'] as String? ?? ''),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _openSession((s['id'] as num).toInt());
-                },
-              )),
-          if (_sessions.isEmpty) const ListTile(title: Text('暂无会话')),
-        ],
+  Future<void> _showSessions() async {
+    await _loadMeta();
+    if (!mounted) return;
+    final picked = await Navigator.of(context).push<int>(
+      MaterialPageRoute(
+        builder: (_) => AgentSessionsPage(
+          sessions: _sessions,
+          currentId: _sessionId,
+          onDelete: (id) async {
+            await _svc.deleteSession(id);
+            if (id == _sessionId) {
+              // Deleting the open session resets the chat view.
+              setState(() {
+                _sessionId = 0;
+                _msgs.clear();
+                _clarify = null;
+                _pendingPlan = null;
+              });
+            }
+          },
+          onDeleteAll: () async {
+            await _svc.deleteAllSessions();
+            setState(() {
+              _sessions = [];
+              _sessionId = 0;
+              _msgs.clear();
+              _clarify = null;
+              _pendingPlan = null;
+            });
+          },
+        ),
       ),
     );
+    if (picked != null && mounted) {
+      await _openSession(picked);
+    }
+    if (mounted) await _loadMeta();
   }
 }
 
@@ -706,11 +727,13 @@ class _Attachments extends StatelessWidget {
           ),
         ));
       } else if (a['kind'] == 'chart') {
-        widgets.add(const Padding(
-          padding: EdgeInsets.only(top: 6),
-          child: Text('（图表请在 Web 控制台查看）',
-              style: TextStyle(fontSize: 11, color: Colors.grey)),
-        ));
+        final spec = (a['spec'] as Map?)?.cast<String, dynamic>();
+        if (spec != null) {
+          widgets.add(Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: _ChartView(spec: spec),
+          ));
+        }
       }
     }
     return Column(
@@ -718,32 +741,6 @@ class _Attachments extends StatelessWidget {
   }
 }
 
-class _ClarifyPrompt extends StatelessWidget {
-  const _ClarifyPrompt({required this.clarify, required this.onOpen});
-  final Map<String, dynamic> clarify;
-  final VoidCallback onOpen;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      color: const Color(0xFFFFFBEB),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('需要确认：${clarify['question']}',
-                style: const TextStyle(fontWeight: FontWeight.w600)),
-            const SizedBox(height: 8),
-            FilledButton(onPressed: onOpen, child: const Text('打开确认')),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Admin dialog to edit the model configuration (hot-reloaded server side).
 class _ModelConfigDialog extends StatefulWidget {
   const _ModelConfigDialog({required this.svc, required this.initial});
   final AgentService svc;
@@ -1049,6 +1046,340 @@ class _ClarifyDialogState extends State<_ClarifyDialog> {
   }
 }
 
+
+/// Inline plan confirmation panel shown above the input, full width.
+class _InlinePlanPanel extends StatefulWidget {
+  const _InlinePlanPanel({required this.plan, required this.onApprove, required this.onCancel});
+  final Map<String, dynamic> plan;
+  final Future<void> Function(String extra) onApprove;
+  final VoidCallback onCancel;
+
+  @override
+  State<_InlinePlanPanel> createState() => _InlinePlanPanelState();
+}
+
+class _InlinePlanPanelState extends State<_InlinePlanPanel> {
+  final _text = TextEditingController();
+  String? _single;
+  final Set<String> _multi = {};
+  bool _expanded = true;
+
+  Map<String, dynamic>? get _clarify =>
+      (widget.plan['clarify'] as Map?)?.cast<String, dynamic>();
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  String _extra() {
+    final cl = _clarify;
+    final type = cl?['type'] as String? ?? 'text';
+    if (type == 'single') return _single ?? _text.text.trim();
+    if (type == 'multiple') {
+      final parts = [..._multi];
+      if (_text.text.trim().isNotEmpty) parts.add(_text.text.trim());
+      return parts.join('\u3001');
+    }
+    return _text.text.trim();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pl = widget.plan;
+    final needs = pl['needs_input'] == true;
+    final cl = _clarify;
+    final steps = (pl['steps'] as List?) ?? [];
+    final opts = (cl?['options'] as List?)?.cast<String>() ?? [];
+    final primary = Theme.of(context).colorScheme.primary;
+
+    Widget input = const SizedBox.shrink();
+    if (needs) {
+      if (cl != null &&
+          (cl['type'] == 'single' || cl['type'] == 'multiple') &&
+          opts.isNotEmpty) {
+        final isSingle = cl['type'] == 'single';
+        input = Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: opts.map((o) {
+            final selected = isSingle ? _single == o : _multi.contains(o);
+            return ChoiceChip(
+              label: Text(o),
+              selected: selected,
+              onSelected: (_) => setState(() {
+                if (isSingle) {
+                  _single = o;
+                } else {
+                  if (_multi.contains(o)) {
+                    _multi.remove(o);
+                  } else {
+                    _multi.add(o);
+                  }
+                }
+              }),
+            );
+          }).toList(),
+        );
+      } else if (cl != null && cl['type'] == 'confirm') {
+        input = const Text('\u8bf7\u786e\u8ba4\u662f\u5426\u6309\u6b64\u8ba1\u5212\u6267\u884c',
+            style: TextStyle(fontSize: 12.5, color: Color(0xFF92400E)));
+      } else {
+        input = TextField(
+          controller: _text,
+          minLines: 1,
+          maxLines: 2,
+          style: const TextStyle(fontSize: 13),
+          decoration: InputDecoration(
+            hintText: (cl?['placeholder'] as String?) ?? '\u8865\u5145\u6761\u4ef6',
+            isDense: true,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+          ),
+        );
+      }
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+      decoration: const BoxDecoration(
+        color: Color(0xFFEFF6FF),
+        border: Border(top: BorderSide(color: Color(0xFFBFDBFE))),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.account_tree_outlined, size: 16, color: Color(0xFF1D4ED8)),
+              const SizedBox(width: 6),
+              const Expanded(
+                child: Text('\u6267\u884c\u8ba1\u5212',
+                    style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF1D4ED8))),
+              ),
+              TextButton(
+                style: TextButton.styleFrom(
+                    minimumSize: const Size(0, 28),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    visualDensity: VisualDensity.compact),
+                onPressed: () => setState(() => _expanded = !_expanded),
+                child: Text(_expanded ? '\u6536\u8d77' : '\u5c55\u5f00',
+                    style: const TextStyle(fontSize: 12)),
+              ),
+              TextButton(
+                style: TextButton.styleFrom(
+                    minimumSize: const Size(0, 28),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    visualDensity: VisualDensity.compact),
+                onPressed: widget.onCancel,
+                child: const Text('\u53d6\u6d88', style: TextStyle(fontSize: 12)),
+              ),
+            ],
+          ),
+          if (_expanded) ...[
+            if ((pl['summary'] as String?)?.isNotEmpty == true)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(pl['summary'] as String,
+                    style: const TextStyle(fontSize: 12.5, color: Color(0xFF334155))),
+              ),
+            ...steps.asMap().entries.map((e) {
+              final st = (e.value as Map).cast<String, dynamic>();
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: Text('${e.key + 1}. ${st['step']}',
+                    style: const TextStyle(fontSize: 12.5, color: Color(0xFF374151))),
+              );
+            }),
+            if (needs) ...[
+              const SizedBox(height: 8),
+              Text((pl['question'] as String?) ?? '\u8bf7\u8865\u5145\u6761\u4ef6',
+                  style: const TextStyle(fontSize: 12.5, color: Color(0xFF92400E))),
+              const SizedBox(height: 6),
+              input,
+            ],
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: primary),
+                onPressed: () => widget.onApprove(_extra()),
+                child: Text(needs ? '\u786e\u8ba4\u5e76\u6267\u884c' : '\u5f00\u59cb\u6267\u884c'),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Inline clarification panel shown above the input, full width.
+class _InlineClarifyPanel extends StatefulWidget {
+  const _InlineClarifyPanel({
+    required this.clarify,
+    required this.onSubmit,
+    required this.onCancel,
+  });
+  final Map<String, dynamic> clarify;
+  final ValueChanged<String> onSubmit;
+  final VoidCallback onCancel;
+
+  @override
+  State<_InlineClarifyPanel> createState() => _InlineClarifyPanelState();
+}
+
+class _InlineClarifyPanelState extends State<_InlineClarifyPanel> {
+  final _text = TextEditingController();
+  String? _single;
+  final Set<String> _multi = {};
+
+  String get _type {
+    final t = widget.clarify['type'] as String?;
+    if (t != null && t.isNotEmpty) return t;
+    final opts = widget.clarify['options'] as List?;
+    return (opts != null && opts.isNotEmpty) ? 'single' : 'text';
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  String _collect() {
+    switch (_type) {
+      case 'single':
+        return _single ?? _text.text.trim();
+      case 'multiple':
+        final parts = [..._multi];
+        if (_text.text.trim().isNotEmpty) {
+          parts.add(_text.text.trim());
+        }
+        return parts.join('\u3001');
+      case 'confirm':
+        return '';
+      default:
+        return _text.text.trim();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final opts = (widget.clarify['options'] as List?)?.cast<String>() ?? [];
+    final q = widget.clarify['question'] as String? ?? '';
+    final type = _type;
+
+    Widget input;
+    switch (type) {
+      case 'single':
+      case 'multiple':
+        final isSingle = type == 'single';
+        input = Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: opts.map((o) {
+            final selected = isSingle ? _single == o : _multi.contains(o);
+            return ChoiceChip(
+              label: Text(o),
+              selected: selected,
+              onSelected: (_) => setState(() {
+                if (isSingle) {
+                  _single = o;
+                } else {
+                  if (_multi.contains(o)) {
+                    _multi.remove(o);
+                  } else {
+                    _multi.add(o);
+                  }
+                }
+              }),
+            );
+          }).toList(),
+        );
+        break;
+      case 'confirm':
+        input = Row(
+          children: (opts.isEmpty ? ['\u662f', '\u5426'] : opts)
+              .map((o) => Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: OutlinedButton(
+                      onPressed: () => widget.onSubmit(o),
+                      child: Text(o),
+                    ),
+                  ))
+              .toList(),
+        );
+        break;
+      default:
+        input = TextField(
+          controller: _text,
+          minLines: 1,
+          maxLines: 2,
+          style: const TextStyle(fontSize: 13),
+          decoration: InputDecoration(
+            hintText: widget.clarify['placeholder'] as String? ?? '\u8bf7\u8f93\u5165',
+            isDense: true,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+          ),
+          onSubmitted: (v) => widget.onSubmit(v.trim()),
+        );
+    }
+
+    final showConfirmBtn = type == 'text';
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+      decoration: const BoxDecoration(
+        color: Color(0xFFFFFBEB),
+        border: Border(top: BorderSide(color: Color(0xFFFDE68A))),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.help_outline, size: 16, color: Color(0xFF92400E)),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text('\u9700\u8981\u786e\u8ba4\uff1a$q',
+                    style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF92400E))),
+              ),
+              TextButton(
+                style: TextButton.styleFrom(
+                    minimumSize: const Size(0, 28),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    visualDensity: VisualDensity.compact),
+                onPressed: widget.onCancel,
+                child: const Text('\u53d6\u6d88', style: TextStyle(fontSize: 12)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          input,
+          if (showConfirmBtn) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: () => widget.onSubmit(_collect()),
+                child: const Text('\u786e\u8ba4'),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 /// Result of the plan confirmation dialog.
 class _PlanResult {
   _PlanResult({required this.approved, this.extra = ''});
@@ -1348,4 +1679,295 @@ class _StatsLine extends StatelessWidget {
           style: const TextStyle(fontSize: 10.5, color: Color(0xFF94A3B8))),
     );
   }
+}
+
+/// Renders a chart spec from the server ({type,title,labels,series}).
+/// Types: bar | line | pie. Drawn with CustomPainter so no extra deps.
+class _ChartView extends StatelessWidget {
+  const _ChartView({required this.spec});
+  final Map<String, dynamic> spec;
+
+  static const _colors = [
+    Color(0xFF2563EB),
+    Color(0xFF16A34A),
+    Color(0xFFF59E0B),
+    Color(0xFFEF4444),
+    Color(0xFF8B5CF6),
+  ];
+
+  List<String> get _labels =>
+      (spec['labels'] as List?)?.map((e) => '$e').toList() ?? const [];
+
+  Map<String, List<double>> get _series {
+    final raw = spec['series'] as Map?;
+    if (raw == null) return {};
+    return raw.map((k, v) => MapEntry('$k',
+        (v as List).map((e) => (e as num).toDouble()).toList()));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final labels = _labels;
+    final series = _series;
+    if (labels.isEmpty || series.isEmpty) {
+      return const Text('（无图表数据）',
+          style: TextStyle(fontSize: 11, color: Colors.grey));
+    }
+    final type = (spec['type'] as String?) ?? 'bar';
+    final title = (spec['title'] as String?) ?? '';
+    final height = type == 'pie' ? 220.0 : 220.0;
+
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFCFCFD),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFEEF2F7)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (title.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(title,
+                  style: const TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.w600)),
+            ),
+          if (type == 'pie')
+            _PieChart(labels: labels, values: series.values.first, colors: _colors)
+          else
+            SizedBox(
+              height: height,
+              child: CustomPaint(
+                painter: _CartesianPainter(
+                  labels: labels,
+                  series: series,
+                  colors: _colors,
+                  line: type == 'line',
+                ),
+                child: const SizedBox.expand(),
+              ),
+            ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            children: [
+              for (var i = 0; i < series.keys.length; i++)
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: _colors[i % _colors.length],
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  const SizedBox(width: 5),
+                  Text(series.keys.elementAt(i),
+                      style: const TextStyle(fontSize: 11, color: Colors.black54)),
+                ]),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Bar / line chart with a simple y-axis and x labels.
+class _CartesianPainter extends CustomPainter {
+  _CartesianPainter({
+    required this.labels,
+    required this.series,
+    required this.colors,
+    required this.line,
+  });
+
+  final List<String> labels;
+  final Map<String, List<double>> series;
+  final List<Color> colors;
+  final bool line;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const padL = 42.0, padR = 8.0, padT = 8.0, padB = 26.0;
+    final w = size.width - padL - padR;
+    final h = size.height - padT - padB;
+    if (w <= 0 || h <= 0) return;
+
+    var maxV = 0.0;
+    for (final v in series.values) {
+      for (final x in v) {
+        if (x > maxV) maxV = x;
+      }
+    }
+    if (maxV <= 0) maxV = 1;
+
+    // Grid + y labels
+    final gridPaint = Paint()
+      ..color = const Color(0xFFEEF2F7)
+      ..strokeWidth = 1;
+    final axisText = TextPainter(textDirection: TextDirection.ltr);
+    const ticks = 4;
+    for (var i = 0; i <= ticks; i++) {
+      final y = padT + h * (1 - i / ticks);
+      canvas.drawLine(Offset(padL, y), Offset(padL + w, y), gridPaint);
+      axisText.text = TextSpan(
+        text: _fmt(maxV * i / ticks),
+        style: const TextStyle(fontSize: 9, color: Color(0xFF94A3B8)),
+      );
+      axisText.layout();
+      axisText.paint(canvas, Offset(padL - axisText.width - 5, y - axisText.height / 2));
+    }
+
+    final n = labels.length;
+    final slot = w / n;
+
+    if (line) {
+      for (var si = 0; si < series.length; si++) {
+        final vals = series.values.elementAt(si);
+        final paint = Paint()
+          ..color = colors[si % colors.length]
+          ..strokeWidth = 2
+          ..style = PaintingStyle.stroke;
+        final path = Path();
+        for (var i = 0; i < vals.length && i < n; i++) {
+          final x = padL + slot * i + slot / 2;
+          final y = padT + h * (1 - vals[i] / maxV);
+          if (i == 0) {
+            path.moveTo(x, y);
+          } else {
+            path.lineTo(x, y);
+          }
+        }
+        canvas.drawPath(path, paint);
+        // points
+        final dot = Paint()..color = colors[si % colors.length];
+        for (var i = 0; i < vals.length && i < n; i++) {
+          final x = padL + slot * i + slot / 2;
+          final y = padT + h * (1 - vals[i] / maxV);
+          canvas.drawCircle(Offset(x, y), 2.5, dot);
+        }
+      }
+    } else {
+      final groupW = slot / series.length;
+      final barW = math.max(2.0, groupW * 0.62);
+      for (var si = 0; si < series.length; si++) {
+        final vals = series.values.elementAt(si);
+        final paint = Paint()..color = colors[si % colors.length].withOpacity(0.85);
+        for (var i = 0; i < vals.length && i < n; i++) {
+          final bh = h * (vals[i] / maxV);
+          final left = padL + slot * i + groupW * si + (groupW - barW) / 2;
+          final rect = RRect.fromRectAndRadius(
+            Rect.fromLTWH(left, padT + h - bh, barW, bh),
+            const Radius.circular(2),
+          );
+          canvas.drawRRect(rect, paint);
+        }
+      }
+    }
+
+    // x labels (truncate)
+    for (var i = 0; i < n; i++) {
+      axisText.text = TextSpan(
+        text: labels[i].length > 6 ? labels[i].substring(0, 6) : labels[i],
+        style: const TextStyle(fontSize: 9, color: Color(0xFF64748B)),
+      );
+      axisText.layout();
+      final x = padL + slot * i + slot / 2 - axisText.width / 2;
+      axisText.paint(canvas, Offset(x, padT + h + 6));
+    }
+  }
+
+  static String _fmt(double v) {
+    if (v.abs() >= 10000) return '${(v / 1000).toStringAsFixed(0)}k';
+    if (v == v.roundToDouble()) return v.toStringAsFixed(0);
+    return v.toStringAsFixed(1);
+  }
+
+  @override
+  bool shouldRepaint(covariant _CartesianPainter old) => true;
+}
+
+/// Pie chart with a legend-friendly layout.
+class _PieChart extends StatelessWidget {
+  const _PieChart({required this.labels, required this.values, required this.colors});
+  final List<String> labels;
+  final List<double> values;
+  final List<Color> colors;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 200,
+      child: Row(
+        children: [
+          Expanded(
+            child: CustomPaint(
+              painter: _PiePainter(values: values, colors: colors),
+              child: const SizedBox.expand(),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var i = 0; i < labels.length && i < values.length; i++)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Container(
+                      width: 10,
+                      height: 10,
+                      decoration: BoxDecoration(
+                        color: colors[i % colors.length],
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(labels[i],
+                        style: const TextStyle(fontSize: 11, color: Colors.black54)),
+                  ]),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PiePainter extends CustomPainter {
+  _PiePainter({required this.values, required this.colors});
+  final List<double> values;
+  final List<Color> colors;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final total = values.fold<double>(0, (a, b) => a + b);
+    if (total <= 0) return;
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = math.min(size.width, size.height) / 2 - 8;
+    var start = -math.pi / 2;
+    for (var i = 0; i < values.length; i++) {
+      final sweep = values[i] / total * 2 * math.pi;
+      final paint = Paint()
+        ..color = colors[i % colors.length].withOpacity(0.9)
+        ..style = PaintingStyle.fill;
+      canvas.drawArc(
+          Rect.fromCircle(center: center, radius: radius), start, sweep, true, paint);
+      start += sweep;
+    }
+    // Donut hole
+    final hole = Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.fill;
+    canvas.drawCircle(center, radius * 0.52, hole);
+  }
+
+  @override
+  bool shouldRepaint(covariant _PiePainter old) => true;
 }

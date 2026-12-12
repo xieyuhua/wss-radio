@@ -99,6 +99,12 @@ func (s *Store) seed() error {
 		{Key: ToolChart, Enabled: true},
 		{Key: ToolClarify, Enabled: true},
 		{Key: ToolPlan, Enabled: true},
+		{Key: ToolTimeNow, Enabled: true},
+		{Key: ToolCalc, Enabled: true},
+		{Key: ToolJSON, Enabled: true},
+		{Key: ToolTextStats, Enabled: true},
+		{Key: ToolCSV, Enabled: true},
+		{Key: ToolHTTPGet, Enabled: false},
 	}
 	for _, t := range tools {
 		var n int64

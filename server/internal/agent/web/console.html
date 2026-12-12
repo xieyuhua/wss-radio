@@ -15,8 +15,18 @@ body{margin:0;font-family:'Segoe UI','Microsoft YaHei',system-ui,sans-serif;back
 .side button.nav:hover{background:rgba(255,255,255,.06);color:#fff}
 .side .spacer{flex:1}
 .side .who{padding:12px 16px;border-top:1px solid rgba(255,255,255,.08);font-size:12px}
-.sess-link{display:block;padding:8px 16px;color:#cbd5e1;font-size:12px;text-decoration:none;cursor:pointer}
-.sess-link.active{background:rgba(255,255,255,.08)}
+.sess-group{padding:10px 16px 4px;font-size:10.5px;color:#64748b;letter-spacing:.03em}
+.sess-item{padding:7px 14px;cursor:pointer;border-left:3px solid transparent}
+.sess-item:hover{background:rgba(255,255,255,.05)}
+.sess-item.active{background:rgba(255,255,255,.09);border-left-color:#3b82f6}
+.sess-row1{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.sess-title{color:#e2e8f0;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+.sess-time{color:#64748b;font-size:10.5px;flex:0 0 auto}
+.sess-row2{display:flex;align-items:center;gap:6px;margin-top:2px}
+.sess-badge{font-size:10px;padding:1px 5px;border-radius:5px;flex:0 0 auto}
+.sess-preview{color:#94a3b8;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+.sess-cnt{color:#64748b;font-size:10.5px;flex:0 0 auto}
+.sess-empty{padding:16px;color:#64748b;font-size:12px}
 .main{flex:1;display:flex;flex-direction:column;min-width:0}
 .top{height:52px;display:flex;align-items:center;gap:12px;padding:0 18px;background:#fff;border-bottom:1px solid #e5e7eb}
 .top h1{font-size:16px;margin:0;flex:1}
@@ -200,7 +210,10 @@ function renderApp(){
         '<button class="nav" data-view="mcp">MCP</button>' +
         '<button class="nav" data-view="users">用户</button>' +
         '<button class="nav" data-view="llm">模型配置</button>' +
-        '<div class="sec">会话</div>' +
+        '<div class="sec" style="display:flex;justify-content:space-between;align-items:center">' +
+          '<span>会话</span>' +
+          '<button id="clearAllSess" title="清空全部" style="background:none;border:0;color:#64748b;cursor:pointer;font-size:12px;padding:0 2px">清空</button>' +
+        '</div>' +
         '<div id="sessList" style="overflow:auto;max-height:34vh"></div>' +
         '<div class="spacer"></div>' +
         '<div class="who" id="who"></div>' +
@@ -232,6 +245,8 @@ function renderApp(){
   var navs = document.querySelectorAll('.side [data-view]');
   for (var i=0;i<navs.length;i++){ (function(b){ b.onclick = function(){ switchView(b.getAttribute('data-view')); setDrawer(false); }; })(navs[i]); }
   $('#newChat').onclick = newChat;
+  var ca = $('#clearAllSess');
+  if (ca) ca.onclick = function(){ clearAllSessions(); };
   renderRoleSelect();
   renderSessions();
   switchView('chat');
@@ -247,13 +262,79 @@ function renderRoleSelect(){
   sel.onchange = function(){ S.roleKey = sel.value; };
 }
 
+// roleNames/colors for the session list badge.
+var ROLE_NAMES = {admin:'管理员',analyst:'数据分析',ops:'运维',viewer:'访客'};
+var ROLE_COLORS = {admin:'#7c3aed',analyst:'#2563eb',ops:'#059669',viewer:'#6b7280'};
+
+function sessUpdated(s){
+  var t = s.updated_at || s.created_at || '';
+  var d = new Date(t);
+  return isNaN(d.getTime()) ? new Date(0) : d;
+}
+function sessGroup(d){
+  var now = new Date();
+  var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  var day = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  var diff = Math.round((today - day) / 86400000);
+  if (diff === 0) return '今天';
+  if (diff === 1) return '昨天';
+  if (diff < 7) return '最近 7 天';
+  if (diff < 30) return '最近 30 天';
+  return d.getFullYear() + ' 年 ' + (d.getMonth() + 1) + ' 月';
+}
+function sessTime(d){
+  var now = new Date();
+  var hm = ('0'+d.getHours()).slice(-2) + ':' + ('0'+d.getMinutes()).slice(-2);
+  if (d.toDateString() === now.toDateString()) return hm;
+  return (d.getMonth()+1) + '-' + d.getDate();
+}
+
+function clearAllSessions(){
+  if (!S.sessions || !S.sessions.length) return;
+  if (!confirm('确定清空全部 ' + S.sessions.length + ' 个会话？此操作不可恢复。')) return;
+  api('/sessions', {method:'DELETE'}).then(function(){
+    S.sessions = []; S.sessionId = 0; S.msgs = []; S.clarify = null; S.plan = null;
+    renderSessions(); renderMsgs();
+  }).catch(function(e){ alert('清空失败: ' + e.message); });
+}
+
 function renderSessions(){
   var el = $('#sessList'); if (!el) return;
-  el.innerHTML = S.sessions.map(function(s){
-    return '<a class="sess-link'+(s.id===S.sessionId?' active':'')+'" data-id="'+s.id+'">'+esc(s.title||'新会话')+'</a>';
-  }).join('');
-  var links = el.querySelectorAll('a');
-  for (var i=0;i<links.length;i++){ (function(a){ a.onclick = function(e){ e.preventDefault(); openSession(+a.getAttribute('data-id')); var m=$('#drawerMask'); if(m) m.style.display='none'; var s=$('#side'); if(s) s.classList.remove('open'); }; })(links[i]); }
+  var groups = {}; var order = [];
+  (S.sessions || []).forEach(function(s){
+    var g = sessGroup(sessUpdated(s));
+    if (!groups[g]) { groups[g] = []; order.push(g); }
+    groups[g].push(s);
+  });
+  var html = '';
+  order.forEach(function(g){
+    html += '<div class="sess-group">'+esc(g)+'</div>';
+    groups[g].forEach(function(s){
+      var d = sessUpdated(s);
+      var role = s.role_key || '';
+      var rc = ROLE_COLORS[role] || '#6b7280';
+      var title = (s.title && s.title.trim()) ? s.title : '新会话';
+      var preview = (s.preview || '').trim();
+      var cnt = s.message_count || 0;
+      html += '<div class="sess-item'+(s.id===S.sessionId?' active':'')+'" data-id="'+s.id+'">' +
+        '<div class="sess-row1"><span class="sess-title">'+esc(title)+'</span>' +
+        '<span class="sess-time">'+esc(sessTime(d))+'</span></div>' +
+        '<div class="sess-row2"><span class="sess-badge" style="color:'+rc+';background:'+rc+'1a">'+
+          esc(ROLE_NAMES[role]||role)+'</span>' +
+          '<span class="sess-preview">'+esc(preview || '暂无内容')+'</span>' +
+          (cnt>0 ? '<span class="sess-cnt">'+cnt+' 条</span>' : '') +
+        '</div></div>';
+    });
+  });
+  el.innerHTML = html || '<div class="sess-empty">暂无会话</div>';
+  var items = el.querySelectorAll('.sess-item');
+  for (var i=0;i<items.length;i++){ (function(it){
+    it.onclick = function(){
+      openSession(+it.getAttribute('data-id'));
+      var m=$('#drawerMask'); if(m) m.style.display='none';
+      var sd=$('#side'); if(sd) sd.classList.remove('open');
+    };
+  })(items[i]); }
 }
 
 var VIEW_TITLES = {chat:'对话',kb:'知识库',db:'数据源',tools:'技能与工具',mcp:'MCP 服务',users:'用户',llm:'模型配置'};

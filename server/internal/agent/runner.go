@@ -79,6 +79,8 @@ type Runner struct {
 	kbIDs      []uint64
 	sources    []DataSource
 	mcpClients []*MCPClient
+	// httpAllowHosts is the domain whitelist for the http_get tool.
+	httpAllowHosts []string
 }
 
 func NewRunner(store *Store, llm *LLM, kb *KnowledgeService, ds *DataSourceService, mcp *MCPManager) *Runner {
@@ -100,6 +102,7 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(Event) error
 	}
 	r.role = r.loadRole(req.RoleKey)
 	r.tools = r.enabledTools(r.role)
+	r.httpAllowHosts = r.loadHTTPAllowHosts()
 	r.kbIDs, _ = r.kb.AllowedKBIDs(r.role.Key)
 	r.sources, _ = r.ds.AllowedDataSourceIDsForRole(r.role.Key)
 	r.mcpClients = r.mcp.ClientsForRole(r.role.Key)
@@ -125,6 +128,7 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(Event) error
 
 	// Tool specs: enabled built-ins + role-permitted MCP tools.
 	specs := builtinToolSpecs(r.tools)
+	specs = append(specs, dailyToolSpecs(r.tools)...)
 	for _, c := range r.mcpClients {
 		specs = append(specs, c.ToolSpecs()...)
 	}
@@ -420,6 +424,13 @@ func (r *Runner) execTool(ctx context.Context, name string, args map[string]any)
 		return "已生成图表。", []map[string]any{{"kind": "chart", "spec": json.RawMessage(b)}}, nil
 	}
 
+	// Daily-use tools.
+	switch name {
+	case ToolTimeNow, ToolCalc, ToolJSON, ToolTextStats, ToolCSV, ToolHTTPGet:
+		out, err := runDailyTool(ctx, name, args, r.httpAllowHosts)
+		return out, nil, err
+	}
+
 	// MCP tools: mcp_{serverID}_{tool}
 	if strings.HasPrefix(name, "mcp_") {
 		for _, c := range r.mcpClients {
@@ -638,6 +649,24 @@ func (r *Runner) loadRole(key string) *Role {
 	return &role
 }
 
+// loadHTTPAllowHosts reads the http_get whitelist from tool config JSON.
+func (r *Runner) loadHTTPAllowHosts() []string {
+	var c ToolConfig
+	if err := r.store.DB.Where("key = ?", ToolHTTPGet).First(&c).Error; err != nil {
+		return nil
+	}
+	if strings.TrimSpace(c.ConfigJSON) == "" {
+		return nil
+	}
+	var cfg struct {
+		AllowHosts []string `json:"allow_hosts"`
+	}
+	if json.Unmarshal([]byte(c.ConfigJSON), &cfg) != nil {
+		return nil
+	}
+	return cfg.AllowHosts
+}
+
 func (r *Runner) enabledTools(role *Role) map[string]bool {
 	perm := hasPerm(role, "agent.tools") || hasPerm(role, "sql.read")
 	out := map[string]bool{}
@@ -661,6 +690,12 @@ func (r *Runner) enabledTools(role *Role) map[string]bool {
 		case ToolPlan, ToolClarify:
 			// Planning and clarification have no side effects; always available.
 			out[c.Key] = true
+		case ToolTimeNow, ToolCalc, ToolJSON, ToolTextStats, ToolCSV:
+			// Read-only utilities: available to any role that can use tools.
+			out[c.Key] = perm
+		case ToolHTTPGet:
+			// Network access is opt-in and needs an explicit permission.
+			out[c.Key] = hasPerm(role, "agent.tools") && hasPerm(role, "sql.read")
 		default:
 			out[c.Key] = perm
 		}
