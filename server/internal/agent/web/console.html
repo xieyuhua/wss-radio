@@ -971,7 +971,7 @@ function bubbleHtml(m, idx){
     var open2 = (live || running) ? ' open' : '';
     html += '<details class="tools"'+open2+'><summary>' +
       (running?'<span class="spin"></span>正在调用工具':'🔧 工具调用') + ' '+m.tools.length+' 次' +
-      (totalMs>0?' · 共 '+totalMs+'ms':'') +
+      (totalMs>0?' · 共 '+fmtMs(totalMs):'') +
       '<span class="chev">▾</span></summary>'+items+'</details>';
   }
   if (m.related && m.related.length) {
@@ -992,7 +992,11 @@ function bubbleHtml(m, idx){
 function fmtMs(ms){
   if (ms == null) return '-';
   if (ms < 1000) return ms + 'ms';
-  return (ms/1000).toFixed(1) + 's';
+  if (ms < 60000) return (ms/1000).toFixed(1) + 's';
+  var totalSec = Math.floor(ms/1000), h = Math.floor(totalSec/3600),
+      m = Math.floor((totalSec%3600)/60), s = totalSec%60;
+  if (h > 0) return s > 0 ? (h+'h '+m+'m '+s+'s') : (m > 0 ? (h+'h '+m+'m') : (h+'h'));
+  return s > 0 ? (m+'m '+s+'s') : (m+'m');
 }
 
 // planHtml renders the proposed execution plan (think → decide → execute).

@@ -615,7 +615,7 @@ class ToolPanelState extends State<ToolPanel> {
                   Expanded(
                     child: Text(
                         '${running ? '正在调用工具' : '工具调用'} ${tools.length} 次'
-                        '${totalMs > 0 ? ' · 共 ${totalMs}ms' : ''}',
+                        '${totalMs > 0 ? ' · 共 ${fmtElapsed(totalMs)}' : ''}',
                         style: const TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w600,
@@ -712,7 +712,7 @@ class ToolPanelState extends State<ToolPanel> {
                                           borderRadius:
                                               BorderRadius.circular(5),
                                         ),
-                                        child: Text('${ms}ms',
+                                        child: Text(fmtElapsed(ms),
                                             style: const TextStyle(
                                                 fontSize: 10,
                                                 color: _accent)),
@@ -757,13 +757,27 @@ String fmtNum(int n) {
   return (n < 0 ? '-' : '') + buf.toString();
 }
 
-/// Formats a duration compactly: 850ms / 3.9s / 1m 12s.
+/// Formats a duration for the UI: 850ms / 3.9s / 1m 12s / 1h 5m.
+/// Sub-second values keep milliseconds; longer values use the largest unit
+/// that makes sense (seconds, then minutes, then hours).
 String fmtDuration(int ms) {
   if (ms < 1000) return '${ms}ms';
   if (ms < 60000) return '${(ms / 1000).toStringAsFixed(1)}s';
-  final m = ms ~/ 60000;
-  final sec = (ms % 60000) ~/ 1000;
-  return '${m}m ${sec}s';
+  final totalSec = ms ~/ 1000;
+  final h = totalSec ~/ 3600;
+  final m = (totalSec % 3600) ~/ 60;
+  final s = totalSec % 60;
+  if (h > 0) {
+    return s > 0 ? '${h}h ${m}m ${s}s' : (m > 0 ? '${h}h ${m}m' : '${h}h');
+  }
+  return s > 0 ? '${m}m ${s}s' : '${m}m';
+}
+
+/// Compact per-call elapsed label: keeps ms under a second, otherwise s/m/h.
+String fmtElapsed(int ms) {
+  if (ms < 1000) return '${ms}ms';
+  if (ms < 60000) return '${(ms / 1000).toStringAsFixed(1)}s';
+  return fmtDuration(ms);
 }
 
 class StatsLine extends StatelessWidget {
