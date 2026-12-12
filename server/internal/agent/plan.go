@@ -26,20 +26,19 @@ func parsePlan(args map[string]any) *Plan {
 		pl.NeedsInput = b
 	}
 	pl.Question = argStr(args, "question")
-	if c, ok := args["clarify"].(map[string]any); ok {
-		cl := &Clarification{
-			Question:    argStr(c, "question"),
-			Type:        argStr(c, "type"),
-			Placeholder: argStr(c, "placeholder"),
-		}
-		if opts, ok := c["options"].([]any); ok {
-			for _, o := range opts {
-				cl.Options = append(cl.Options, fmt.Sprint(o))
+	// Multi-question form (exam style): questions[] each with its own type,
+	// options and placeholder.
+	if qs, ok := args["questions"].([]any); ok {
+		for _, q := range qs {
+			m, ok := q.(map[string]any)
+			if !ok {
+				continue
 			}
+			pl.Questions = append(pl.Questions, clarificationFromMap(m))
 		}
-		if b, ok := c["allow_custom"].(bool); ok {
-			cl.AllowCustom = b
-		}
+	}
+	if c, ok := args["clarify"].(map[string]any); ok {
+		cl := clarificationFromMap(c)
 		if cl.Question == "" {
 			cl.Question = pl.Question
 		}
@@ -48,11 +47,45 @@ func parsePlan(args map[string]any) *Plan {
 		if pl.Question == "" {
 			pl.Question = cl.Question
 		}
+		// Legacy single clarify becomes the first question so the client has a
+		// uniform list to step through.
+		if len(pl.Questions) == 0 {
+			pl.Questions = []*Clarification{cl}
+		}
+	}
+	for _, q := range pl.Questions {
+		normalizeClarify(q)
+	}
+	if pl.Question == "" && len(pl.Questions) > 0 {
+		pl.Question = pl.Questions[0].Question
+	}
+	// Any question means input is required.
+	if len(pl.Questions) > 0 {
+		pl.NeedsInput = true
 	}
 	if pl.Summary == "" && len(pl.Steps) > 0 {
 		pl.Summary = pl.Steps[0].Step
 	}
 	return pl
+}
+
+// clarificationFromMap decodes one clarification object from tool args.
+func clarificationFromMap(c map[string]any) *Clarification {
+	cl := &Clarification{
+		Question:    argStr(c, "question"),
+		Type:        argStr(c, "type"),
+		Field:       argStr(c, "field"),
+		Placeholder: argStr(c, "placeholder"),
+	}
+	if opts, ok := c["options"].([]any); ok {
+		for _, o := range opts {
+			cl.Options = append(cl.Options, fmt.Sprint(o))
+		}
+	}
+	if b, ok := c["allow_custom"].(bool); ok {
+		cl.AllowCustom = b
+	}
+	return cl
 }
 
 // normalizeClarify fills in a sensible type and default options so the client

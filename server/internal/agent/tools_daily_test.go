@@ -313,3 +313,49 @@ func TestDevOpsTools(t *testing.T) {
 		}
 	})
 }
+
+func TestParsePlanMultiQuestions(t *testing.T) {
+	pl := parsePlan(map[string]any{
+		"summary": "综合报告",
+		"steps":   []any{map[string]any{"step": "统计"}},
+		"questions": []any{
+			map[string]any{
+				"question": "时间范围？", "type": "single",
+				"options": []any{"最近 7 天", "最近 30 天"},
+			},
+			map[string]any{
+				"question": "订单表关联字段？", "type": "text",
+				"placeholder": "如 order_id",
+			},
+		},
+	})
+	if !pl.NeedsInput {
+		t.Fatal("multi-question plan must need input")
+	}
+	if len(pl.Questions) != 2 {
+		t.Fatalf("want 2 questions, got %d", len(pl.Questions))
+	}
+	if pl.Questions[0].Type != "single" || len(pl.Questions[0].Options) != 2 {
+		t.Fatalf("first question wrong: %+v", pl.Questions[0])
+	}
+	if pl.Questions[1].Type != "text" || pl.Questions[1].Placeholder != "如 order_id" {
+		t.Fatalf("second question wrong: %+v", pl.Questions[1])
+	}
+	if pl.Question != "时间范围？" {
+		t.Fatalf("legacy question should mirror the first one, got %q", pl.Question)
+	}
+}
+
+func TestParsePlanLegacyClarifyBecomesQuestion(t *testing.T) {
+	pl := parsePlan(map[string]any{
+		"summary": "s",
+		"steps":   []any{},
+		"needs_input": true,
+		"clarify": map[string]any{
+			"question": "口径？", "options": []any{"A", "B"},
+		},
+	})
+	if len(pl.Questions) != 1 || pl.Questions[0].Type != "single" {
+		t.Fatalf("legacy clarify should become one normalized question: %+v", pl.Questions)
+	}
+}

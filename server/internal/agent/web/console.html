@@ -209,6 +209,8 @@ th{background:#f8fafc;color:#475569;font-weight:600}
 .cmodal .opt input{width:auto;margin:0}
 .cmodal input[type=text],.cmodal input:not([type]){width:100%}
 .cmactions{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}
+.plprog{height:4px;background:#dbeafe;border-radius:3px;overflow:hidden;margin:4px 0 10px}
+.plprog>div{height:100%;width:0;background:#2563eb;transition:width .2s}
 @media(max-width:760px){
   .side{position:fixed;left:-280px;top:0;bottom:0;z-index:40;transition:left .2s;box-shadow:4px 0 20px rgba(0,0,0,.3)}
   .side.open{left:0}
@@ -1260,52 +1262,140 @@ function streamChatWith(input, originInput, planApproved, extra){
 }
 
 // openPlanModal shows the plan and asks the user to approve or supply input.
+// openPlanModal shows the plan. When it carries questions, they are answered
+// one at a time (exam style) with 上一题/下一题 and a progress indicator.
 function openPlanModal(pl, originInput){
   if (document.getElementById('clarifyMask')) return;
   var steps = (pl.steps||[]).map(function(s,i){
     return '<div class="planbox" style="margin:6px 0"><b>'+(i+1)+'.</b> '+esc(s.step)+
       (s.detail?'<div class="muted">'+esc(s.detail)+'</div>':'')+'</div>';
   }).join('');
-  var cl = pl.clarify || null;
-  var need = '';
-  if (pl.needs_input) {
-    if (cl && (cl.type==='single'||cl.type==='multiple') && cl.options && cl.options.length) {
-      need = '<div class="cmq">'+esc(pl.question||cl.question||'请确认')+'</div>' +
-        (cl.type==='single'
-          ? cl.options.map(function(o,i){ return '<label class="opt"><input type="radio" name="pl" value="'+esc(o)+'"'+(i===0?' checked':'')+'> '+esc(o)+'</label>'; }).join('')
-          : cl.options.map(function(o){ return '<label class="opt"><input type="checkbox" name="pl" value="'+esc(o)+'"> '+esc(o)+'</label>'; }).join(''));
-    } else if (cl && cl.type==='confirm') {
-      need = '<div class="cmq">'+esc(pl.question||cl.question||'是否继续？')+'</div>';
-    } else {
-      need = '<div class="cmq">'+esc(pl.question||'请补充条件')+'</div><input id="plText" placeholder="'+esc((cl&&cl.placeholder)||'输入')+'" style="width:100%">';
-    }
-  }
+
+  // Normalize: questions[] preferred, else the legacy single clarify.
+  var qs = (pl.questions && pl.questions.length) ? pl.questions.slice() : (pl.clarify ? [pl.clarify] : []);
+  var exam = pl.needs_input && qs.length > 1;
+
   var mask = document.createElement('div');
   mask.id = 'clarifyMask';
   mask.className = 'cmask';
-  mask.innerHTML = '<div class="cmodal"><div class="cmtitle">执行计划</div>' +
-    '<div class="cmq">'+esc(pl.summary||'')+'</div>' + steps + need +
-    '<div class="cmactions"><button class="ghost" id="plCancel">取消</button>' +
-    '<button class="primary" id="plOk">' + (pl.needs_input ? '确认并执行' : '开始执行') + '</button></div></div>';
-  document.body.appendChild(mask);
+
   var close = function(){ mask.remove(); };
-  document.getElementById('plCancel').onclick = function(){ close(); S.plan = null; renderMsgs(); };
-  document.getElementById('plOk').onclick = function(){
-    var extra = '';
-    var single = mask.querySelector('input[name="pl"]:checked');
-    if (single) extra = single.value;
-    if (!extra) {
-      var boxes = mask.querySelectorAll('input[name="pl"]:checked');
-      if (boxes.length) {
-        var arr=[]; for (var i=0;i<boxes.length;i++) arr.push(boxes[i].value); extra = arr.join('、');
+
+  function finish(extra){
+    close();
+    resumeWithPlan(originInput || '', extra);
+  }
+
+  if (!exam) {
+    // Legacy one-screen flow (zero or one question).
+    var cl = qs[0] || null;
+    var need = '';
+    if (pl.needs_input) {
+      if (cl && (cl.type==='single'||cl.type==='multiple') && cl.options && cl.options.length) {
+        need = '<div class="cmq">'+esc(pl.question||cl.question||'请确认')+'</div>' +
+          (cl.type==='single'
+            ? cl.options.map(function(o,i){ return '<label class="opt"><input type="radio" name="pl" value="'+esc(o)+'"'+(i===0?' checked':'')+'> '+esc(o)+'</label>'; }).join('')
+            : cl.options.map(function(o){ return '<label class="opt"><input type="checkbox" name="pl" value="'+esc(o)+'"> '+esc(o)+'</label>'; }).join(''));
+      } else if (cl && cl.type==='confirm') {
+        need = '<div class="cmq">'+esc(pl.question||cl.question||'是否继续？')+'</div>';
+      } else {
+        need = '<div class="cmq">'+esc(pl.question||'请补充条件')+'</div><input id="plText" placeholder="'+esc((cl&&cl.placeholder)||'输入')+'" style="width:100%">';
       }
     }
-    var txt = document.getElementById('plText');
-    if (txt && txt.value.trim()) extra = extra ? extra + '；' + txt.value.trim() : txt.value.trim();
-    close();
-    // Continue the SAME turn with the plan approved.
-    resumeWithPlan(originInput || '', extra);
+    mask.innerHTML = '<div class="cmodal"><div class="cmtitle">执行计划</div>' +
+      '<div class="cmq">'+esc(pl.summary||'')+'</div>' + steps + need +
+      '<div class="cmactions"><button class="ghost" id="plCancel">取消</button>' +
+      '<button class="primary" id="plOk">' + (pl.needs_input ? '确认并执行' : '开始执行') + '</button></div></div>';
+    document.body.appendChild(mask);
+    document.getElementById('plCancel').onclick = function(){ close(); S.plan = null; renderMsgs(); };
+    document.getElementById('plOk').onclick = function(){
+      var extra = '';
+      var single = mask.querySelector('input[name="pl"]:checked');
+      if (single) extra = single.value;
+      if (!extra) {
+        var boxes = mask.querySelectorAll('input[name="pl"]:checked');
+        if (boxes.length) {
+          var arr=[]; for (var i=0;i<boxes.length;i++) arr.push(boxes[i].value); extra = arr.join('、');
+        }
+      }
+      var txt = document.getElementById('plText');
+      if (txt && txt.value.trim()) extra = extra ? extra + '；' + txt.value.trim() : txt.value.trim();
+      finish(extra);
+    };
+    return;
+  }
+
+  // Exam flow.
+  var idx = 0;
+  var answers = qs.map(function(){ return ''; });
+  mask.innerHTML = '<div class="cmodal"><div class="cmtitle">执行计划 · 确认条件 <span id="plStep"></span></div>' +
+    '<div class="cmq">'+esc(pl.summary||'')+'</div>' +
+    '<div class="plprog"><div id="plBar"></div></div>' +
+    '<div class="muted" style="margin-bottom:10px">共 '+steps.length+' 个步骤，确认条件后开始执行</div>' +
+    '<div id="plQ"></div>' +
+    '<div class="cmactions"><button class="ghost" id="plCancel">取消</button>' +
+    '<button class="ghost" id="plPrev" style="display:none">上一题</button>' +
+    '<button class="primary" id="plNext">下一题</button></div></div>';
+  document.body.appendChild(mask);
+  document.getElementById('plCancel').onclick = function(){ close(); S.plan = null; renderMsgs(); };
+
+  function collect(){
+    var q = qs[idx];
+    var type = q.type || ((q.options&&q.options.length) ? 'single' : 'text');
+    if (type === 'single') {
+      var r = mask.querySelector('input[name="plq"]:checked');
+      return r ? r.value : '';
+    }
+    if (type === 'multiple') {
+      var out = [];
+      var boxes = mask.querySelectorAll('input[name="plq"]:checked');
+      for (var i=0;i<boxes.length;i++) out.push(boxes[i].value);
+      return out.join('、');
+    }
+    var t = document.getElementById('plQText');
+    return t ? t.value.trim() : '';
+  }
+
+  function renderQ(){
+    var q = qs[idx];
+    var type = q.type || ((q.options&&q.options.length) ? 'single' : 'text');
+    var opts = q.options || [];
+    var body = '';
+    if (type === 'single' || type === 'multiple') {
+      body = opts.map(function(o){
+        return '<label class="opt"><input type="'+(type==='single'?'radio':'checkbox')+'" name="plq" value="'+esc(o)+'"> '+esc(o)+'</label>';
+      }).join('');
+    } else if (type === 'confirm') {
+      body = (opts.length?opts:['是','否']).map(function(o){
+        return '<label class="opt"><input type="radio" name="plq" value="'+esc(o)+'"> '+esc(o)+'</label>';
+      }).join('');
+    } else {
+      body = '<input id="plQText" placeholder="'+esc(q.placeholder||'请输入')+'" style="width:100%" value="'+esc(answers[idx]||'')+'">';
+    }
+    document.getElementById('plQ').innerHTML =
+      '<div class="cmq" style="font-weight:600">'+esc(q.question||('问题 '+(idx+1)))+'</div>' + body;
+    document.getElementById('plStep').textContent = (idx+1)+'/'+qs.length;
+    document.getElementById('plBar').style.width = Math.round((idx+1)/qs.length*100)+'%';
+    document.getElementById('plPrev').style.display = idx>0 ? '' : 'none';
+    document.getElementById('plNext').textContent = (idx===qs.length-1) ? '完成并执行' : '下一题';
+  }
+
+  document.getElementById('plPrev').onclick = function(){
+    answers[idx] = collect();
+    idx--;
+    renderQ();
   };
+  document.getElementById('plNext').onclick = function(){
+    answers[idx] = collect();
+    if (idx < qs.length-1) { idx++; renderQ(); return; }
+    var parts = [];
+    for (var i=0;i<qs.length;i++){
+      var a = (answers[i]||'').trim();
+      if (a) parts.push((qs[i].question||('问题 '+(i+1)))+'：'+a);
+    }
+    finish(parts.join('；'));
+  };
+  renderQ();
 }
 
 // resumeWithPlan re-issues the original input with plan_approved=true so the

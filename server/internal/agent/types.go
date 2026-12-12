@@ -25,11 +25,15 @@ type PlanStep struct {
 
 // Plan is the "think → decide → execute" proposal emitted before tool runs.
 type Plan struct {
-	Summary    string         `json:"summary"`
-	Steps      []PlanStep     `json:"steps"`
-	NeedsInput bool           `json:"needs_input"`
-	Question   string         `json:"question,omitempty"`
-	Clarify    *Clarification `json:"clarify,omitempty"`
+	Summary    string     `json:"summary"`
+	Steps      []PlanStep `json:"steps"`
+	NeedsInput bool       `json:"needs_input"`
+	Question   string     `json:"question,omitempty"`
+	// Clarify is the legacy single-question form; still accepted.
+	Clarify *Clarification `json:"clarify,omitempty"`
+	// Questions is the preferred multi-question form: the client presents them
+	// one at a time (exam style) instead of all on one screen.
+	Questions []*Clarification `json:"questions,omitempty"`
 	// Round is the 1-based execution round this plan belongs to.
 	Round int `json:"round,omitempty"`
 }
