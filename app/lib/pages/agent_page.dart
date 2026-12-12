@@ -18,6 +18,7 @@ import '../widgets/agent_message.dart';
 import '../widgets/agent_model_ui.dart';
 import '../widgets/agent_panels.dart';
 import '../widgets/agent_session_drawer.dart';
+import '../widgets/agent_skills_sheet.dart';
 import 'ai_recorder_page.dart';
 import 'skills_page.dart';
 
@@ -40,8 +41,11 @@ class _AgentPageState extends State<AgentPage> {
   int _profileId = 0;
   List<Map<String, dynamic>> _models = const [];
   bool _streaming = false;
+  // True while a history session's messages are loading.
+  bool _openingSession = false;
   Map<String, dynamic>? _clarify;
   Map<String, dynamic>? _pendingPlan;
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
   String _pendingPlanInput = '';
   final _input = TextEditingController();
   final _inputFocus = FocusNode();
@@ -119,14 +123,21 @@ class _AgentPageState extends State<AgentPage> {
       _sessionId = 0;
       _msgs.clear();
       _clarify = null;
+      _pendingPlan = null;
+      _pendingFiles.clear();
+      _input.clear();
+      _openingSession = false;
     });
+    _inputFocus.requestFocus();
   }
 
   Future<void> _openSession(int id) async {
+    setState(() => _openingSession = true);
     try {
       final msgs = await _svc.messages(id);
       if (!mounted) return;
       setState(() {
+        _openingSession = false;
         _sessionId = id;
         _msgs
           ..clear()
@@ -159,6 +170,7 @@ class _AgentPageState extends State<AgentPage> {
         _clarify = null;
       });
     } catch (e) {
+      if (mounted) setState(() => _openingSession = false);
       _snack(e.toString());
     }
   }
@@ -494,9 +506,11 @@ class _AgentPageState extends State<AgentPage> {
             ListTile(
               leading: const Icon(Icons.extension_outlined),
               title: const Text('技能'),
+              subtitle: const Text('选择技能并填充到输入框',
+                  style: TextStyle(fontSize: 12)),
               onTap: () {
                 Navigator.pop(ctx);
-                _openSkills();
+                _showSkillsSheet();
               },
             ),
             const SizedBox(height: 8),
@@ -561,54 +575,61 @@ class _AgentPageState extends State<AgentPage> {
     if (mounted) await _loadMeta();
   }
 
-  /// Opens the left history drawer (top-left menu, Yuanbao style).
+  /// Refreshes the session list, then opens the left history drawer.
   Future<void> _openHistoryDrawer() async {
     await _loadMeta();
     if (!mounted) return;
-    await showDialog<void>(
+    _scaffoldKey.currentState?.openDrawer();
+  }
+
+  Future<void> _deleteSession(int id) async {
+    await _svc.deleteSession(id);
+    if (id == _sessionId) {
+      setState(() {
+        _sessionId = 0;
+        _msgs.clear();
+        _clarify = null;
+        _pendingPlan = null;
+      });
+    }
+    await _loadMeta();
+  }
+
+  Future<void> _deleteAllSessions() async {
+    await _svc.deleteAllSessions();
+    setState(() {
+      _sessions = [];
+      _sessionId = 0;
+      _msgs.clear();
+      _clarify = null;
+      _pendingPlan = null;
+    });
+    await _loadMeta();
+  }
+
+  /// Yuanbao-style skills sheet: pick a skill to seed the composer, with a
+  /// shortcut to the full management page.
+  void _showSkillsSheet() {
+    showModalBottomSheet(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.35),
-      builder: (ctx) => Align(
-        alignment: Alignment.centerLeft,
-        child: SizedBox(
-          width: MediaQuery.sizeOf(ctx).width * 0.82,
-          height: double.infinity,
-          child: SessionDrawer(
-            sessions: _sessions,
-            currentId: _sessionId,
-            onNewChat: () {
-              Navigator.pop(ctx);
-              _newChat();
-            },
-            onOpenSession: (id) {
-              Navigator.pop(ctx);
-              _openSession(id);
-            },
-            onDeleteSession: (id) async {
-              await _svc.deleteSession(id);
-              if (id == _sessionId) {
-                setState(() {
-                  _sessionId = 0;
-                  _msgs.clear();
-                  _clarify = null;
-                  _pendingPlan = null;
-                });
-              }
-              await _loadMeta();
-            },
-            onDeleteAll: () async {
-              await _svc.deleteAllSessions();
-              setState(() {
-                _sessions = [];
-                _sessionId = 0;
-                _msgs.clear();
-                _clarify = null;
-                _pendingPlan = null;
-              });
-              await _loadMeta();
-            },
-          ),
-        ),
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => SkillsSheet(
+        onPickSkill: (name) {
+          Navigator.pop(ctx);
+          final existing = _input.text.trimRight();
+          final joiner = existing.isEmpty ? '' : ' ';
+          setState(() {
+            _input.text = '$existing$joiner使用「$name」技能：';
+            _input.selection =
+                TextSelection.collapsed(offset: _input.text.length);
+          });
+          _inputFocus.requestFocus();
+        },
+        onManage: () {
+          Navigator.pop(ctx);
+          _openSkills();
+        },
       ),
     );
   }
@@ -697,7 +718,7 @@ class _AgentPageState extends State<AgentPage> {
           // Recording and skills stay as secondary quick entries.
           item(Icons.mic_none_outlined, '录音笔', false, _openRecorder),
           const SizedBox(width: 8),
-          item(Icons.extension_outlined, '技能', false, _openSkills),
+          item(Icons.extension_outlined, '技能', false, _showSkillsSheet),
         ],
       ),
     );
@@ -707,8 +728,19 @@ class _AgentPageState extends State<AgentPage> {
   Widget build(BuildContext context) {
     if (!_ready) return LoginView(onLogin: _login, error: _error);
     return Scaffold(
+      key: _scaffoldKey,
+      // Yuanbao layout: history lives in the left drawer, new chat in the top
+      // bar. The drawer is hosted by the Scaffold so it is opaque and animates
+      // like a native menu (a custom dialog previously rendered a blank box).
+      drawer: SessionDrawer(
+        sessions: _sessions,
+        currentId: _sessionId,
+        onNewChat: _newChat,
+        onOpenSession: _openSession,
+        onDeleteSession: _deleteSession,
+        onDeleteAll: _deleteAllSessions,
+      ),
       appBar: AppBar(
-        // Yuanbao top bar: history menu on the left, new chat on the right.
         leading: IconButton(
           tooltip: '历史会话',
           icon: const Icon(Icons.menu),
@@ -729,20 +761,22 @@ class _AgentPageState extends State<AgentPage> {
       body: Column(
         children: [
           Expanded(
-            child: _msgs.isEmpty
-                ? EmptyView(
-                    hot: _hot,
-                    roleName: agentRoleName(_roleKey),
-                    onPick: (q) {
-                      _input.text = q;
-                      _send();
-                    })
-                : ListView.builder(
-                    controller: _scroll,
-                    padding: const EdgeInsets.all(14),
-                    itemCount: _msgs.length,
-                    itemBuilder: (context, i) => Bubble(msg: _msgs[i]),
-                  ),
+            child: _openingSession
+                ? const Center(child: CircularProgressIndicator())
+                : _msgs.isEmpty
+                    ? EmptyView(
+                        hot: _hot,
+                        roleName: agentRoleName(_roleKey),
+                        onPick: (q) {
+                          _input.text = q;
+                          _send();
+                        })
+                    : ListView.builder(
+                        controller: _scroll,
+                        padding: const EdgeInsets.all(14),
+                        itemCount: _msgs.length,
+                        itemBuilder: (context, i) => Bubble(msg: _msgs[i]),
+                      ),
           ),
           // Inline confirmation panels stack above the input, full width.
           if (_pendingPlan != null)

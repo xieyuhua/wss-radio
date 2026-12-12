@@ -4,6 +4,10 @@ import 'agent_composer_sheet.dart';
 
 /// Left-side history drawer, opened from the top-left menu button (Yuanbao
 /// style). Lists sessions grouped by day with search, delete and clear-all.
+///
+/// It is hosted by the page's [Scaffold.drawer] rather than a dialog: a dialog
+/// needs an explicit opaque Material, and a transparent one renders the black
+/// barrier behind an otherwise empty box (the "black screen" bug).
 class SessionDrawer extends StatefulWidget {
   const SessionDrawer({
     super.key,
@@ -147,6 +151,7 @@ class _SessionDrawerState extends State<SessionDrawer> {
 
     return Drawer(
       backgroundColor: Colors.white,
+      width: MediaQuery.sizeOf(context).width * 0.82,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.only(
           topRight: Radius.circular(20),

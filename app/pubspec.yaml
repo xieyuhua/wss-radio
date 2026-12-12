@@ -1,7 +1,7 @@
 name: wss_radio
 description: Voice recording with realtime chunked upload to cloud storage.
 publish_to: "none"
-version: 0.9.7+25
+version: 0.9.8+26
 
 environment:
   sdk: ">=3.4.0 <4.0.0"

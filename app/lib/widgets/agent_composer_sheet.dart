@@ -65,8 +65,7 @@ class _ComposerSheetState extends State<ComposerSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final primary = theme.colorScheme.primary;
+    final primary = Theme.of(context).colorScheme.primary;
 
     return SafeArea(
       child: SingleChildScrollView(
@@ -74,29 +73,12 @@ class _ComposerSheetState extends State<ComposerSheet> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _sectionTitle('专家'),
+            // Yuanbao expert cards: icon chip, name and one-line description,
+            // selected item tinted and check-marked.
+            _sectionTitle('选择专家'),
             const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: agentRoles
-                  .map((r) => ChoiceChip(
-                        avatar: Icon(r.icon,
-                            size: 16,
-                            color: _role == r.key
-                                ? primary
-                                : const Color(0xFF64748B)),
-                        label: Text(r.name),
-                        selected: _role == r.key,
-                        showCheckmark: false,
-                        onSelected: (_) {
-                          setState(() => _role = r.key);
-                          widget.onRoleChanged(r.key);
-                        },
-                      ))
-                  .toList(),
-            ),
-            const SizedBox(height: 20),
+            ...agentRoles.map((r) => _expertCard(r, primary)),
+            const SizedBox(height: 18),
             _sectionTitle('模型'),
             const SizedBox(height: 8),
             if (widget.models.isEmpty)
@@ -133,4 +115,70 @@ class _ComposerSheetState extends State<ComposerSheet> {
 
   Widget _sectionTitle(String text) => Text(text,
       style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600));
+
+  Widget _expertCard(AgentRole r, Color primary) {
+    final selected = _role == r.key;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: selected ? primary.withOpacity(0.06) : Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () {
+            setState(() => _role = r.key);
+            widget.onRoleChanged(r.key);
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                  color: selected
+                      ? primary.withOpacity(0.35)
+                      : const Color(0xFFEDF0F5)),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: primary.withOpacity(0.10),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(r.icon, size: 18, color: primary),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(r.name,
+                          style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: selected
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                              color: selected
+                                  ? primary
+                                  : const Color(0xFF1F2937))),
+                      const SizedBox(height: 2),
+                      Text(r.desc,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: 11.5, color: Colors.grey.shade600)),
+                    ],
+                  ),
+                ),
+                if (selected)
+                  Icon(Icons.check_circle, size: 18, color: primary),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

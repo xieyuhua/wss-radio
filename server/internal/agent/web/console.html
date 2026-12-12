@@ -115,6 +115,17 @@ th{background:#f8fafc;color:#475569;font-weight:600}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{display:inline-flex;align-items:center;gap:6px;border:1px solid #e2e8f0;border-radius:999px;padding:7px 12px;font-size:12.5px;cursor:pointer;background:#fff;color:#334155;font-family:inherit}
 .chip.sel{border-color:rgba(37,99,235,.4);background:rgba(37,99,235,.08);color:#2563eb;font-weight:600}
+/* Expert / skill cards (Yuanbao-style list rows). */
+.exp-list{display:flex;flex-direction:column;gap:8px}
+.exp-card{display:flex;align-items:center;gap:10px;border:1px solid #edf0f5;border-radius:14px;padding:10px 12px;background:#fff;cursor:pointer}
+.exp-card:hover{box-shadow:0 4px 14px rgba(15,23,42,.06)}
+.exp-card.sel{border-color:rgba(37,99,235,.35);background:rgba(37,99,235,.06)}
+.exp-card .ic{width:34px;height:34px;border-radius:10px;background:rgba(37,99,235,.10);color:#2563eb;display:flex;align-items:center;justify-content:center;font-size:15px;flex:0 0 auto}
+.exp-card .tt{flex:1;min-width:0}
+.exp-card .t{font-size:14px;color:#1f2937}
+.exp-card.sel .t{color:#2563eb;font-weight:600}
+.exp-card .d{font-size:11.5px;color:#64748b;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.exp-card .ck{color:#2563eb;font-size:14px;flex:0 0 auto}
 .sheet .sess{display:flex;align-items:center;gap:10px;padding:8px 6px;border-radius:10px;cursor:pointer}
 .sheet .sess:hover{background:#f7f8fa}
 .sheet .sess.active{background:rgba(37,99,235,.06)}
@@ -461,14 +472,14 @@ function refreshSheets(){
 }
 
 var EXPERTS = [
-  {k:'analyst', n:'数据分析专家'},
-  {k:'ops', n:'运维专家'},
-  {k:'admin', n:'管理专家'},
-  {k:'report', n:'报告撰写专家'},
-  {k:'finance', n:'财务分析专家'},
-  {k:'product', n:'产品助手'},
-  {k:'support', n:'客服助手'},
-  {k:'viewer', n:'访客模式'}
+  {k:'analyst', n:'数据分析专家', d:'业务数据查询、统计与图表解读'},
+  {k:'ops', n:'运维专家', d:'设备、录音与系统运行状态排查'},
+  {k:'admin', n:'管理专家', d:'全部工具与知识库的管理视角'},
+  {k:'report', n:'报告撰写专家', d:'把数据结论整理成结构清晰的报告'},
+  {k:'finance', n:'财务分析专家', d:'收入、成本与对账口径分析'},
+  {k:'product', n:'产品助手', d:'产品功能答疑与需求梳理'},
+  {k:'support', n:'客服助手', d:'常见问题解答与话术建议'},
+  {k:'viewer', n:'访客模式', d:'只读问答，不执行敏感操作'}
 ];
 
 // Merged composer sheet: new chat + expert + model + recent sessions.
@@ -477,9 +488,14 @@ function openSheet(){
   var mask = document.createElement('div');
   mask.id = 'sheetMask'; mask.className = 'sheet-mask';
   mask.innerHTML = '<div class="sheet"><div class="grab"></div><div class="sbody">' +
-    '<button class="newchat" id="shNew">＋ 新建对话</button>' +
-    '<h3>专家</h3><div class="chips">' +
-      EXPERTS.map(function(e){ return '<button class="chip'+(S.roleKey===e.k?' sel':'')+'" data-role="'+e.k+'">'+esc(e.n)+'</button>'; }).join('') +
+    '<h3>选择专家</h3><div class="exp-list">' +
+      EXPERTS.map(function(e){
+        var sel = S.roleKey === e.k;
+        return '<div class="exp-card'+(sel?' sel':'')+'" data-role="'+e.k+'">' +
+          '<div class="ic">✦</div><div class="tt"><div class="t">'+esc(e.n)+'</div>' +
+          '<div class="d">'+esc(e.d||'')+'</div></div>' +
+          (sel?'<div class="ck">✓</div>':'') + '</div>';
+      }).join('') +
     '</div>' +
     '<h3>模型</h3><div class="chips">' +
       ((S.models && S.models.length) ? S.models.map(function(m){
@@ -487,14 +503,9 @@ function openSheet(){
         return '<button class="chip'+(S.profileId===id?' sel':'')+'" data-model="'+id+'">'+esc(m.name||'默认')+'</button>';
       }).join('') : '<span class="muted">暂无可用模型</span>') +
     '</div>' +
-    '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px">' +
-      '<h3 style="margin:0">历史会话</h3><button class="allbtn" id="shAll">查看全部</button>' +
-    '</div>' +
-    '<div id="shSess"></div>' +
   '</div></div>';
   document.body.appendChild(mask);
   mask.onclick = function(e){ if (e.target === mask) mask.remove(); };
-  $('#shNew').onclick = function(){ mask.remove(); newChat(); };
   var roles = mask.querySelectorAll('[data-role]');
   for (var i=0;i<roles.length;i++){ (function(b){
     b.onclick = function(){
@@ -509,8 +520,45 @@ function openSheet(){
       mask.remove(); renderShortcuts();
     };
   })(models[j]); }
-  $('#shAll').onclick = function(){ mask.remove(); openAllSessions(); };
-  renderSheetSessions($('#shSess'));
+}
+
+// Skills sheet: pick a skill to seed the composer (Yuanbao-style cards).
+function openSkillsSheet(){
+  if (document.getElementById('sheetMask')) return;
+  api('/skills').then(function(d){
+    var items = d.items || [];
+    var mask = document.createElement('div');
+    mask.id = 'sheetMask'; mask.className = 'sheet-mask';
+    mask.innerHTML = '<div class="sheet" style="height:62vh"><div class="grab"></div>' +
+      '<div class="sbody" style="display:flex;flex-direction:column;min-height:0;flex:1">' +
+        '<div style="display:flex;align-items:center;gap:10px">' +
+          '<h3 style="flex:1;margin:8px 0">选择技能</h3>' +
+          '<button class="allbtn" id="skManage">管理</button>' +
+        '</div>' +
+        '<div style="overflow-y:auto;flex:1" id="skList">' +
+          (items.length ? items.map(function(s){
+            var name = (s.name||s.key||'技能');
+            var desc = s.description || s.body || '';
+            return '<div class="exp-card" data-skill="'+esc(name)+'">' +
+              '<div class="ic">✦</div><div class="tt"><div class="t">'+esc(name)+
+              (s.enabled===false?' <span class="muted">(停用)</span>':'')+'</div>' +
+              '<div class="d">'+esc(desc)+'</div></div><div class="ck">›</div></div>';
+          }).join('') : '<div class="sessempty">暂无技能，可在「管理」中新建</div>') +
+        '</div>' +
+      '</div></div>';
+    document.body.appendChild(mask);
+    mask.onclick = function(e){ if (e.target === mask) mask.remove(); };
+    $('#skManage').onclick = function(){ mask.remove(); switchView('tools'); };
+    var cards = mask.querySelectorAll('[data-skill]');
+    for (var i=0;i<cards.length;i++){ (function(c){
+      c.onclick = function(){
+        var inp = $('#input'); if (!inp) return;
+        var prefix = inp.value.trim() ? inp.value.replace(/\s+$/,'') + ' ' : '';
+        inp.value = prefix + '使用「' + c.getAttribute('data-skill') + '」技能：';
+        mask.remove(); inp.focus(); autoGrow();
+      };
+    })(cards[i]); }
+  }).catch(function(e){ alert('加载技能失败: '+e.message); });
 }
 
 function openAllSessions(){
@@ -649,7 +697,7 @@ function renderShortcuts(){
     '<button class="pill" id="scSkill"><span class="ico">🧩</span>技能</button>';
   $('#scMain').onclick = openSheet;
   $('#scKB').onclick = function(){ switchView('kb'); };
-  $('#scSkill').onclick = function(){ switchView('tools'); };
+  $('#scSkill').onclick = openSkillsSheet;
 }
 
 function renderMsgs(){
