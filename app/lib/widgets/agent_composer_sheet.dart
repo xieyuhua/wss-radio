@@ -16,6 +16,14 @@ const agentRoles = <AgentRole>[
       Icons.settings_suggest_outlined),
   AgentRole('admin', '管理专家', '全部工具与知识库的管理视角',
       Icons.verified_user_outlined),
+  AgentRole('report', '报告撰写专家', '把数据结论整理成结构清晰的报告',
+      Icons.article_outlined),
+  AgentRole('finance', '财务分析专家', '收入、成本与对账口径分析',
+      Icons.account_balance_outlined),
+  AgentRole('product', '产品助手', '产品功能答疑与需求梳理',
+      Icons.widgets_outlined),
+  AgentRole('support', '客服助手', '常见问题解答与话术建议',
+      Icons.support_agent_outlined),
   AgentRole('viewer', '访客模式', '只读问答，不执行敏感操作', Icons.person_outline),
 ];
 

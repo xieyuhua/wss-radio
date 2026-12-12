@@ -1,10 +1,12 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:record/record.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/agent_service.dart';
@@ -43,6 +45,9 @@ class _AgentPageState extends State<AgentPage> {
   String _pendingPlanInput = '';
   final _input = TextEditingController();
   final _inputFocus = FocusNode();
+  // Files uploaded from the composer and waiting for the next turn.
+  final List<Map<String, dynamic>> _pendingFiles = [];
+  bool _uploading = false;
   // Voice dictation state.
   final AudioRecorder _voiceRecorder = AudioRecorder();
   bool _recording = false;
@@ -158,29 +163,34 @@ class _AgentPageState extends State<AgentPage> {
     }
   }
 
-  /// Starts or stops voice recording. On stop, the clip is sent to the server
-  /// for transcription and the recognized text is appended to the input box.
+  // ---- realtime voice dictation ----
+  // While recording, PCM is streamed and cut into ~3s windows. Each window is
+  // sent to the server ASR as it completes, so text appears as you speak.
+  StreamSubscription<Uint8List>? _voiceSub;
+  final BytesBuilder _voiceBuf = BytesBuilder(copy: false);
+  static const int _asrWindowBytes = 16000 * 2 * 3; // 3s of 16k mono PCM16
+  bool _asrBusy = false;
+
+  /// Starts or stops realtime voice dictation. Recognized text streams into the
+  /// input box while recording; on stop the tail is flushed and transcribed.
   Future<void> _toggleVoice() async {
     if (_transcribing) return;
     if (_recording) {
       setState(() => _recording = false);
+      await _voiceSub?.cancel();
+      _voiceSub = null;
       try {
         final path = await _voiceRecorder.stop();
-        if (path == null) return;
         setState(() => _transcribing = true);
-        final bytes = await File(path).readAsBytes();
-        final wav = _pcmToWav(bytes);
-        final text = await _svc.transcribe(wav, filename: 'clip.wav', lang: 'zh');
-        if (!mounted) return;
-        if (text.isNotEmpty) {
-          final existing = _input.text.trim();
-          setState(() {
-            _input.text = existing.isEmpty ? text : '$existing $text';
-            _input.selection =
-                TextSelection.collapsed(offset: _input.text.length);
-          });
-        } else {
-          _snack('未识别到语音内容');
+        // Flush the tail that did not fill a full window.
+        if (_voiceBuf.isNotEmpty) {
+          final tail = _voiceBuf.takeBytes();
+          await _sendVoiceWindow(tail, finalWindow: true);
+        }
+        if (path != null) {
+          try {
+            await File(path).delete();
+          } catch (_) {}
         }
       } catch (e) {
         _snack('语音识别失败: $e');
@@ -190,22 +200,58 @@ class _AgentPageState extends State<AgentPage> {
       return;
     }
 
-    // start
+    // Start a streamed capture; a file sink is unnecessary for dictation.
     try {
       if (!await _voiceRecorder.hasPermission()) {
         _snack('需要麦克风权限');
         return;
       }
-      final dir = await getTemporaryDirectory();
-      final path = '${dir.path}/agent_voice_${DateTime.now().millisecondsSinceEpoch}.pcm';
-      await _voiceRecorder.start(const RecordConfig(
+      _voiceBuf.clear();
+      final stream = await _voiceRecorder.startStream(const RecordConfig(
         encoder: AudioEncoder.pcm16bits,
         sampleRate: 16000,
         numChannels: 1,
-      ), path: path);
+      ));
+      _voiceSub = stream.listen((data) {
+        _voiceBuf.add(data);
+        if (_voiceBuf.length >= _asrWindowBytes) {
+          _sendVoiceWindow(_voiceBuf.takeBytes());
+        }
+      }, onError: (Object e) {
+        _snack('录音错误: $e');
+        setState(() => _recording = false);
+      });
       setState(() => _recording = true);
     } catch (e) {
       _snack('无法开始录音: $e');
+    }
+  }
+
+  /// Transcribes one PCM window and appends the text to the input box.
+  /// Windows are processed one at a time to preserve word order.
+  Future<void> _sendVoiceWindow(List<int> pcm, {bool finalWindow = false}) async {
+    if (pcm.length < 3200) return; // < 0.1s, skip noise
+    // Serialize: wait for any in-flight request so text stays ordered.
+    while (_asrBusy) {
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+    }
+    _asrBusy = true;
+    try {
+      final wav = _pcmToWav(pcm);
+      final text = await _svc.transcribe(wav, filename: 'clip.wav', lang: 'zh');
+      if (!mounted || text.isEmpty) return;
+      final existing = _input.text;
+      final joiner = existing.isEmpty
+          ? ''
+          : (existing.endsWith(' ') || existing.endsWith('\n') ? '' : ' ');
+      setState(() {
+        _input.text = '$existing$joiner$text';
+        _input.selection = TextSelection.collapsed(offset: _input.text.length);
+      });
+    } catch (e) {
+      if (finalWindow) _snack('语音识别失败: $e');
+    } finally {
+      _asrBusy = false;
     }
   }
 
@@ -229,7 +275,7 @@ class _AgentPageState extends State<AgentPage> {
 
   Future<void> _send({String? clarifyAnswer}) async {
     final text = _input.text.trim();
-    if (text.isEmpty || _streaming) return;
+    if ((text.isEmpty && _pendingFiles.isEmpty) || _streaming) return;
     _input.clear();
     await _runTurn(text, clarifyAnswer: clarifyAnswer);
   }
@@ -245,8 +291,13 @@ class _AgentPageState extends State<AgentPage> {
     final shown = isClarify
         ? '（补充）$clarifyAnswer'
         : (extra.isNotEmpty ? '$text （已确认：$extra）' : text);
+    // Files ride along with this turn only; keep a copy for the bubble.
+    final files = isClarify ? const <Map<String, dynamic>>[] : [..._pendingFiles];
     setState(() {
-      _msgs.add(Msg(role: 'user', content: shown));
+      final um = Msg(role: 'user', content: shown);
+      if (files.isNotEmpty) um.attachments = files;
+      _msgs.add(um);
+      _pendingFiles.clear();
       _streaming = true;
     });
 
@@ -267,6 +318,7 @@ class _AgentPageState extends State<AgentPage> {
         clarifyAnswer: isClarify ? clarifyAnswer : '',
         planApproved: planApproved,
         profileId: _profileId,
+        files: files,
       )) {
         if (!mounted) continue;
         switch (ev.type) {
@@ -374,17 +426,134 @@ class _AgentPageState extends State<AgentPage> {
     _input.dispose();
     _inputFocus.dispose();
     _scroll.dispose();
+    _voiceSub?.cancel();
     _voiceRecorder.dispose();
     super.dispose();
   }
 
   /// Opens the full-screen recorder page, then refreshes the session list
   /// because a new note may have been created.
+  /// Picks one document, uploads it for text extraction, and stages it for the
+  /// next turn (shown as a removable chip above the composer).
+  Future<void> _pickFile() async {
+    if (_uploading) return;
+    try {
+      final res = await FilePicker.platform.pickFiles(
+        allowMultiple: false,
+        withData: false,
+        type: FileType.custom,
+        allowedExtensions: [
+          'txt', 'md', 'csv', 'json', 'log', 'xml', 'html', 'yaml', 'yml',
+          'sql', 'docx', 'pdf',
+        ],
+      );
+      final f = res?.files.single;
+      if (f == null || f.path == null) return;
+      setState(() => _uploading = true);
+      final data = await _svc.uploadFile(f.path!, f.name);
+      if (!mounted) return;
+      setState(() => _pendingFiles.add({
+            'name': data['name'] ?? f.name,
+            'size': data['size'] ?? f.size,
+            'text': data['text'] ?? '',
+          }));
+    } catch (e) {
+      _snack('上传失败: $e');
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
+  /// Yuanbao's "+" opens a small action panel; file upload lives here.
+  void _showPlusSheet() {
+    showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.upload_file_outlined),
+              title: const Text('上传文件'),
+              subtitle: const Text('支持 txt / md / csv / json / docx，≤10MB',
+                  style: TextStyle(fontSize: 12)),
+              onTap: () {
+                Navigator.pop(ctx);
+                _pickFile();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.mic_none_outlined),
+              title: const Text('AI 录音笔'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _openRecorder();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.extension_outlined),
+              title: const Text('技能'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _openSkills();
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Staged-file chips shown inside the composer above the text field.
+  Widget _pendingFileChips() {
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: _pendingFiles.asMap().entries.map((e) {
+        final f = e.value;
+        return Container(
+          padding: const EdgeInsets.fromLTRB(10, 5, 4, 5),
+          decoration: BoxDecoration(
+            color: const Color(0xFFEFF6FF),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: const Color(0xFFBFDBFE)),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.description_outlined,
+                size: 14, color: Color(0xFF2563EB)),
+            const SizedBox(width: 5),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 160),
+              child: Text('${f['name']}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 11.5, color: Color(0xFF1D4ED8))),
+            ),
+            const SizedBox(width: 2),
+            InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () => setState(() => _pendingFiles.removeAt(e.key)),
+              child: const Padding(
+                padding: EdgeInsets.all(3),
+                child: Icon(Icons.close,
+                    size: 13, color: Color(0xFF60A5FA)),
+              ),
+            ),
+          ]),
+        );
+      }).toList(),
+    );
+  }
+
   Future<void> _openRecorder() async {
     await Navigator.of(context).push(
         MaterialPageRoute(builder: (_) => const AiRecorderPage()));
     if (mounted) await _loadMeta();
   }
+
 
   Future<void> _openSkills() async {
     await Navigator.of(context).push(
@@ -588,6 +757,11 @@ class _AgentPageState extends State<AgentPage> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        if (_pendingFiles.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: _pendingFileChips(),
+                          ),
                         TextField(
                           controller: _input,
                           focusNode: _inputFocus,
@@ -631,8 +805,22 @@ class _AgentPageState extends State<AgentPage> {
                             ),
                             IconButton(
                               visualDensity: VisualDensity.compact,
+                              tooltip: '上传文件',
+                              onPressed:
+                                  (_streaming || _uploading) ? null : _pickFile,
+                              icon: _uploading
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2))
+                                  : const Icon(Icons.attach_file, size: 20),
+                              color: const Color(0xFF64748B),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
                               tooltip: '更多',
-                              onPressed: _showComposerSheet,
+                              onPressed: _showPlusSheet,
                               icon: const Icon(Icons.add_circle_outline,
                                   size: 20),
                               color: const Color(0xFF64748B),

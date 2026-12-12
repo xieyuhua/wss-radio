@@ -68,6 +68,23 @@ class AgentService extends ChangeNotifier {
     }
   }
 
+  /// Uploads one document and returns {name,size,chars,truncated,text}.
+  Future<Map<String, dynamic>> uploadFile(String path, String filename) async {
+    final form = FormData.fromMap({
+      'file': await MultipartFile.fromFile(path, filename: filename),
+    });
+    final resp = await _dio.post(
+      '/api/agent/upload',
+      data: form,
+      options: Options(
+        headers: _auth,
+        receiveTimeout: const Duration(minutes: 2),
+        sendTimeout: const Duration(minutes: 2),
+      ),
+    );
+    return resp.data as Map<String, dynamic>;
+  }
+
   /// Sends a recorded audio clip (WAV bytes) and returns recognized text.
   Future<String> transcribe(List<int> audioBytes, {String filename = 'clip.wav', String lang = 'zh'}) async {
     final resp = await _dio.post(
@@ -175,6 +192,7 @@ class AgentService extends ChangeNotifier {
     String clarifyAnswer = '',
     bool planApproved = false,
     int profileId = 0,
+    List<Map<String, dynamic>> files = const [],
   }) async* {
     final response = await _dio.post<ResponseBody>(
       '/api/agent/chat',
@@ -185,6 +203,7 @@ class AgentService extends ChangeNotifier {
         'clarify_answer': clarifyAnswer,
         'plan_approved': planApproved,
         'profile_id': profileId,
+        if (files.isNotEmpty) 'files': files,
       },
       options: Options(
         headers: _auth,

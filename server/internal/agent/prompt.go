@@ -97,7 +97,8 @@ func hasPerm(role *Role, cap string) bool {
 
 // ---- prompt assembly ----
 
-func (r *Runner) buildMessages(ctx context.Context, sess *ChatSession, userInput string) ([]LLMMessage, error) {
+func (r *Runner) buildMessages(ctx context.Context, sess *ChatSession, userInput string,
+	files []FileAttachment) ([]LLMMessage, error) {
 	var msgs []LLMMessage
 	msgs = append(msgs, LLMMessage{Role: "system", Content: r.systemPrompt(sess)})
 
@@ -123,6 +124,15 @@ func (r *Runner) buildMessages(ctx context.Context, sess *ChatSession, userInput
 			continue
 		}
 		msgs = append(msgs, LLMMessage{Role: h.Role, Content: h.Content})
+	}
+	// Composer uploads are injected as a system message for this turn only.
+	if len(files) > 0 {
+		var sb strings.Builder
+		sb.WriteString("用户本轮上传了以下文件内容，请结合它们回答：\n")
+		for _, f := range files {
+			fmt.Fprintf(&sb, "\n【文件：%s】\n%s\n", f.Name, truncateRunes(f.Text, maxFileText))
+		}
+		msgs = append(msgs, LLMMessage{Role: "system", Content: sb.String()})
 	}
 	_ = userInput
 	return msgs, nil

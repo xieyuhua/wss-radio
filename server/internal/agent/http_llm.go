@@ -17,6 +17,9 @@ func (h *HTTPHandler) getLLM(c *gin.Context) {
 	if masked.APIKey != "" {
 		masked.APIKey = "****" + lastN(masked.APIKey, 4)
 	}
+	if masked.ASRAPIKey != "" {
+		masked.ASRAPIKey = "****" + lastN(masked.ASRAPIKey, 4)
+	}
 	if masked.EmbedAPIKey != "" {
 		masked.EmbedAPIKey = "****" + lastN(masked.EmbedAPIKey, 4)
 	}
@@ -40,6 +43,7 @@ type llmReq struct {
 	EmbedDim     int    `json:"embed_dim"`
 	ASRModel     string `json:"asr_model"`
 	ASRBaseURL   string `json:"asr_base_url"`
+	ASRAPIKey    string `json:"asr_api_key"`
 }
 
 func (r llmReq) toConfig() LLMConfig {
@@ -47,7 +51,7 @@ func (r llmReq) toConfig() LLMConfig {
 		BaseURL: r.BaseURL, APIKey: r.APIKey, Model: r.Model,
 		EmbeddingURL: r.EmbedBaseURL, EmbeddingKey: r.EmbedAPIKey,
 		EmbeddingModel: r.EmbedModel, EmbeddingDim: r.EmbedDim,
-		ASRModel: r.ASRModel, ASRBaseURL: r.ASRBaseURL,
+		ASRModel: r.ASRModel, ASRBaseURL: r.ASRBaseURL, ASRAPIKey: r.ASRAPIKey,
 	}
 }
 
@@ -65,11 +69,20 @@ func (h *HTTPHandler) saveLLM(c *gin.Context) {
 	if req.EmbedAPIKey == "" || req.EmbedAPIKey[:min(4, len(req.EmbedAPIKey))] == "****" {
 		req.EmbedAPIKey = cur.EmbedAPIKey
 	}
+	// ASR key: blank means "inherit the chat key"; masked means keep the old one.
+	asrKey := req.ASRAPIKey
+	if asrKey == "" || (len(asrKey) >= 4 && asrKey[:4] == "****") {
+		if cur.ASRAPIKey != "" {
+			asrKey = cur.ASRAPIKey
+		} else {
+			asrKey = ""
+		}
+	}
 	if err := h.provider.Save(LLMSetting{
 		BaseURL: req.BaseURL, APIKey: req.APIKey, Model: req.Model,
 		EmbedBaseURL: req.EmbedBaseURL, EmbedAPIKey: req.EmbedAPIKey,
 		EmbedModel: req.EmbedModel, EmbedDim: req.EmbedDim, ASRModel: req.ASRModel,
-		ASRBaseURL: req.ASRBaseURL,
+		ASRBaseURL: req.ASRBaseURL, ASRAPIKey: asrKey,
 	}); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return

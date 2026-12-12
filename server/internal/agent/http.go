@@ -50,6 +50,9 @@ func (h *HTTPHandler) Register(r *gin.Engine) {
 		auth.DELETE("/sessions", h.deleteAllSessions)
 		auth.POST("/chat", h.chat) // SSE
 		auth.POST("/asr", h.transcribe)
+		auth.GET("/asr/status", h.asrStatus)
+		auth.POST("/asr/test", h.require("admin.manage"), h.asrTest)
+		auth.POST("/upload", h.uploadFile)
 
 		auth.GET("/hot-questions", h.hotQuestions)
 

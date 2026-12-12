@@ -26,12 +26,20 @@ class _ModelConfigDialogState extends State<ModelConfigDialog> {
       TextEditingController(text: '${widget.initial['embed_api_key'] ?? ''}');
   late final TextEditingController _edim =
       TextEditingController(text: '${widget.initial['embed_dim'] ?? 1024}');
+  late final TextEditingController _abase =
+      TextEditingController(text: '${widget.initial['asr_base_url'] ?? ''}');
+  late final TextEditingController _amodel =
+      TextEditingController(text: '${widget.initial['asr_model'] ?? ''}');
+  late final TextEditingController _akey =
+      TextEditingController(text: '${widget.initial['asr_api_key'] ?? ''}');
   String _status = '';
   bool _busy = false;
 
   @override
   void dispose() {
-    for (final c in [_base, _model, _key, _ebase, _emodel, _ekey, _edim]) {
+    for (final c in [
+      _base, _model, _key, _ebase, _emodel, _ekey, _edim, _abase, _amodel, _akey,
+    ]) {
       c.dispose();
     }
     super.dispose();
@@ -45,6 +53,9 @@ class _ModelConfigDialogState extends State<ModelConfigDialog> {
         'embed_api_key': _ekey.text.trim(),
         'embed_model': _emodel.text.trim(),
         'embed_dim': int.tryParse(_edim.text.trim()) ?? 1024,
+        'asr_base_url': _abase.text.trim(),
+        'asr_model': _amodel.text.trim(),
+        'asr_api_key': _akey.text.trim(),
       };
 
   Future<void> _save() async {
@@ -112,6 +123,18 @@ class _ModelConfigDialogState extends State<ModelConfigDialog> {
               _field(_emodel, 'Embedding 模型名'),
               _field(_ekey, 'Embedding API Key', secret: true),
               _field(_edim, '向量维度'),
+              const Divider(height: 20),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text('语音识别（实时转文字）',
+                    style: TextStyle(
+                        fontSize: 12, color: Colors.grey.shade700,
+                        fontWeight: FontWeight.w600)),
+              ),
+              const SizedBox(height: 8),
+              _field(_abase, 'ASR Base URL（如 http://host:8089/v1）'),
+              _field(_amodel, 'ASR 模型名（如 whisper-small）'),
+              _field(_akey, 'ASR API Key（留空复用对话 Key）', secret: true),
               if (_status.isNotEmpty)
                 Align(
                   alignment: Alignment.centerLeft,

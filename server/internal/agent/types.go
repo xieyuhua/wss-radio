@@ -43,12 +43,20 @@ type TurnStats struct {
 	Tools            []ToolTrace `json:"tools"`
 }
 
+// FileAttachment is one composer upload sent alongside a turn.
+type FileAttachment struct {
+	Name string `json:"name"`
+	Text string `json:"text"`
+}
+
 // RunRequest carries everything needed for one turn.
 type RunRequest struct {
 	SessionID uint64
 	UserID    uint64
 	RoleKey   string
 	UserInput string
+	// Files are composer uploads; their text is injected into this turn.
+	Files []FileAttachment
 	// ClarifyAnswer is set when the client answers a previous clarify prompt.
 	ClarifyAnswer string
 	// PlanApproved is true when the user already approved a plan and the model

@@ -32,6 +32,12 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(Event) error
 		userContent = "（补充条件）" + req.ClarifyAnswer + "\n" + req.UserInput
 	}
 	userMsg := &ChatMessage{SessionID: sess.ID, Role: MsgUser, Content: userContent, Status: "done"}
+	// Record composer uploads so history shows which files were sent.
+	if len(req.Files) > 0 {
+		if b, err := json.Marshal(req.Files); err == nil {
+			userMsg.Attachments = string(b)
+		}
+	}
 	if err := r.store.DB.Create(userMsg).Error; err != nil {
 		return err
 	}
@@ -40,7 +46,7 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(Event) error
 	// Compress history when long.
 	r.maybeCompress(ctx, sess)
 
-	messages, err := r.buildMessages(ctx, sess, userContent)
+	messages, err := r.buildMessages(ctx, sess, userContent, req.Files)
 	if err != nil {
 		return err
 	}

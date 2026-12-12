@@ -12,14 +12,16 @@ import (
 
 func (h *HTTPHandler) chat(c *gin.Context) {
 	var req struct {
-		SessionID     uint64 `json:"session_id"`
-		RoleKey       string `json:"role_key"`
-		Input         string `json:"input"`
-		ClarifyAnswer string `json:"clarify_answer"`
-		PlanApproved  bool   `json:"plan_approved"`
-		ProfileID     uint64 `json:"profile_id"`
+		SessionID     uint64           `json:"session_id"`
+		RoleKey       string           `json:"role_key"`
+		Input         string           `json:"input"`
+		ClarifyAnswer string           `json:"clarify_answer"`
+		PlanApproved  bool             `json:"plan_approved"`
+		ProfileID     uint64           `json:"profile_id"`
+		Files         []FileAttachment `json:"files"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Input) == "" {
+	if err := c.ShouldBindJSON(&req); err != nil ||
+		(strings.TrimSpace(req.Input) == "" && len(req.Files) == 0) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "输入不能为空"})
 		return
 	}
@@ -54,7 +56,8 @@ func (h *HTTPHandler) chat(c *gin.Context) {
 
 	if err := runner.Run(c.Request.Context(), RunRequest{
 		SessionID: req.SessionID, UserID: uid(c), RoleKey: req.RoleKey,
-		UserInput: req.Input, ClarifyAnswer: req.ClarifyAnswer, PlanApproved: req.PlanApproved,
+		UserInput: req.Input, Files: req.Files,
+		ClarifyAnswer: req.ClarifyAnswer, PlanApproved: req.PlanApproved,
 		ProfileID: req.ProfileID,
 	}, emit); err != nil {
 		_ = emit(Event{Type: "error", Data: err.Error()})
@@ -78,6 +81,29 @@ func (h *HTTPHandler) transcribe(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"text": text})
+}
+
+// asrStatus reports the active ASR endpoint (masked) and connectivity.
+func (h *HTTPHandler) asrStatus(c *gin.Context) {
+	base, model, configured := h.asr.Config()
+	key := h.provider.Current().APIKey
+	masked := ""
+	if key != "" {
+		masked = "****" + lastN(key, 4)
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"base_url": base, "model": model, "configured": configured,
+		"api_key": masked,
+	})
+}
+
+// asrTest posts a silent clip and returns the transcription round-trip result.
+func (h *HTTPHandler) asrTest(c *gin.Context) {
+	if err := h.asr.Test(c.Request.Context()); err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"ok": false, "error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 
 func queryDefault(c *gin.Context, key, def string) string {

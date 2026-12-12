@@ -76,20 +76,36 @@ func (s *Store) seed() error {
 	roles := []Role{
 		{Key: "admin", Name: "管理员", Description: "全部权限", IsBuiltin: true,
 			Permissions: `["kb.read","kb.write","sql.read","sql.write","db.schema","agent.tools","mcp.manage","skill.manage","admin.manage"]`},
-		{Key: "analyst", Name: "数据分析", Description: "查询与分析数据", IsBuiltin: true,
+		{Key: "analyst", Name: "数据分析专家", Description: "业务数据查询、统计与图表解读", IsBuiltin: true,
 			Permissions: `["kb.read","sql.read","db.schema","agent.tools"]`},
-		{Key: "ops", Name: "运维", Description: "查看结构与运行数据", IsBuiltin: true,
-			Permissions: `["kb.read","sql.read","db.schema"]`},
-		{Key: "viewer", Name: "访客", Description: "仅知识库问答", IsBuiltin: true,
+		{Key: "ops", Name: "运维专家", Description: "设备、录音与系统运行状态排查", IsBuiltin: true,
+			Permissions: `["kb.read","sql.read","db.schema","agent.tools"]`},
+		{Key: "viewer", Name: "访客模式", Description: "只读问答，不执行敏感操作", IsBuiltin: true,
 			Permissions: `["kb.read"]`},
+		// Expert personas below share analyst-grade read permissions.
+		{Key: "report", Name: "报告撰写专家", Description: "把数据结论整理成结构清晰的报告", IsBuiltin: true,
+			Permissions: `["kb.read","sql.read","db.schema","agent.tools"]`},
+		{Key: "finance", Name: "财务分析专家", Description: "收入、成本与对账口径分析", IsBuiltin: true,
+			Permissions: `["kb.read","sql.read","db.schema","agent.tools"]`},
+		{Key: "product", Name: "产品助手", Description: "产品功能答疑与需求梳理", IsBuiltin: true,
+			Permissions: `["kb.read","agent.tools"]`},
+		{Key: "support", Name: "客服助手", Description: "常见问题解答与话术建议", IsBuiltin: true,
+			Permissions: `["kb.read","agent.tools"]`},
 	}
 	for _, r := range roles {
-		var n int64
-		s.DB.Model(&Role{}).Where("key = ?", r.Key).Count(&n)
-		if n == 0 {
+		var existing Role
+		err := s.DB.Model(&Role{}).Where("key = ?", r.Key).First(&existing).Error
+		if err != nil {
 			if err := s.DB.Create(&r).Error; err != nil {
 				return err
 			}
+			continue
+		}
+		// Keep built-in display names/descriptions in sync with the app.
+		if existing.IsBuiltin &&
+			(existing.Name != r.Name || existing.Description != r.Description) {
+			s.DB.Model(&Role{}).Where("id = ?", existing.ID).
+				Updates(map[string]any{"name": r.Name, "description": r.Description})
 		}
 	}
 
@@ -112,6 +128,48 @@ func (s *Store) seed() error {
 		s.DB.Model(&ToolConfig{}).Where("key = ?", t.Key).Count(&n)
 		if n == 0 {
 			if err := s.DB.Create(&t).Error; err != nil {
+				return err
+			}
+		}
+	}
+
+	// Built-in skills inject domain conventions into the system prompt.
+	skills := []Skill{
+		{Key: "recording-domain", Name: "录音业务口径",
+			Description: "录音时长、渠道与统计口径约定",
+			Body: "涉及录音统计时：时长单位为秒，展示时换算为分钟；" +
+				"渠道字段为 channel，状态字段为 status（uploading/uploaded/transcribing/done/failed）；" +
+				"统计最近 N 天请按 created_at 过滤，并按天分组。",
+			Enabled: true},
+		{Key: "chart-preference", Name: "图表规范",
+			Description: "默认图表类型与展示约定",
+			Body: "时间趋势用折线图（line），分类对比用柱状图（bar），" +
+				"占比用饼图（pie），排行用横向柱状图（horizontal_bar）；" +
+				"生成图表时附上简短结论，说明最值和异常点。",
+			Enabled: true},
+		{Key: "report-format", Name: "报告格式",
+			Description: "分析报告的固定结构",
+			Body: "输出分析报告时按以下结构：\n" +
+				"1. 结论先行（不超过 3 条）；\n2. 关键数据（表格或图表）；\n" +
+				"3. 原因分析；\n4. 建议行动（可执行、带负责人或时间）。",
+			Enabled: true},
+		{Key: "answer-style", Name: "回答风格",
+			Description: "统一助手的表达风格",
+			Body: "使用简体中文，先给结论再给依据；避免空泛表述；" +
+				"数字保留合理精度；不确定的信息明确说明不确定，不要编造。",
+			Enabled: true},
+		{Key: "ops-checklist", Name: "运维排查清单",
+			Description: "运行问题排查的固定顺序",
+			Body: "排查运行问题时依次检查：服务日志错误 → 数据库连接与慢查询 → " +
+				"MQTT/消息投递 → 存储空间与对象存储 → 前端版本与升级状态；" +
+				"给出每一步的检查结果再下结论。",
+			Enabled: true},
+	}
+	for _, sk := range skills {
+		var n int64
+		s.DB.Model(&Skill{}).Where("key = ?", sk.Key).Count(&n)
+		if n == 0 {
+			if err := s.DB.Create(&sk).Error; err != nil {
 				return err
 			}
 		}

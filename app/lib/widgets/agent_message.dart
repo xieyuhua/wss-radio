@@ -54,6 +54,62 @@ MarkdownStyleSheet mdStyle(BuildContext context) {
   );
 }
 
+/// File chips attached to a user turn (name + size), shown above the bubble.
+class FileChips extends StatelessWidget {
+  const FileChips({super.key, required this.atts});
+  final List<Map<String, dynamic>> atts;
+
+  static String _size(num? bytes) {
+    final b = bytes?.toDouble() ?? 0;
+    if (b >= 1024 * 1024) return '${(b / 1024 / 1024).toStringAsFixed(1)}MB';
+    if (b >= 1024) return '${(b / 1024).toStringAsFixed(0)}KB';
+    return '${b.toInt()}B';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 6, bottom: 2, left: 40),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        alignment: WrapAlignment.end,
+        children: atts
+            .where((a) => a['name'] != null)
+            .map((a) => Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEFF6FF),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFBFDBFE)),
+                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    const Icon(Icons.description_outlined,
+                        size: 15, color: Color(0xFF2563EB)),
+                    const SizedBox(width: 5),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 180),
+                      child: Text('${a['name']}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 12, color: Color(0xFF1D4ED8))),
+                    ),
+                    if (a['size'] != null) ...[
+                      const SizedBox(width: 5),
+                      Text(_size(a['size'] as num?),
+                          style: const TextStyle(
+                              fontSize: 10.5, color: Color(0xFF60A5FA))),
+                    ],
+                  ]),
+                ))
+            .toList(),
+      ),
+    );
+  }
+}
+
 class Bubble extends StatelessWidget {
   const Bubble({super.key, required this.msg});
   final Msg msg;
@@ -65,34 +121,43 @@ class Bubble extends StatelessWidget {
     if (isUser) {
       return Align(
         alignment: Alignment.centerRight,
-        child: GestureDetector(
-          onLongPress: () {
-            Clipboard.setData(ClipboardData(text: msg.content));
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('已复制'), duration: Duration(seconds: 1)),
-            );
-          },
-          child: Container(
-            constraints: BoxConstraints(
-              maxWidth: MediaQuery.of(context).size.width * 0.78,
-            ),
-            margin: const EdgeInsets.fromLTRB(40, 6, 0, 6),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              color: primary,
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(14),
-                topRight: Radius.circular(14),
-                bottomLeft: Radius.circular(14),
-                bottomRight: Radius.circular(4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            if (msg.attachments != null && msg.attachments!.isNotEmpty)
+              FileChips(atts: msg.attachments!),
+            GestureDetector(
+              onLongPress: () {
+                Clipboard.setData(ClipboardData(text: msg.content));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                      content: Text('已复制'), duration: Duration(seconds: 1)),
+                );
+              },
+              child: Container(
+                constraints: BoxConstraints(
+                  maxWidth: MediaQuery.of(context).size.width * 0.78,
+                ),
+                margin: const EdgeInsets.fromLTRB(40, 6, 0, 6),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: primary,
+                  borderRadius: const BorderRadius.only(
+                    topLeft: Radius.circular(14),
+                    topRight: Radius.circular(14),
+                    bottomLeft: Radius.circular(14),
+                    bottomRight: Radius.circular(4),
+                  ),
+                ),
+                child: SelectableText(
+                  msg.content,
+                  style: const TextStyle(
+                      fontSize: 14.5, height: 1.5, color: Colors.white),
+                ),
               ),
             ),
-            child: SelectableText(
-              msg.content,
-              style: const TextStyle(
-                  fontSize: 14.5, height: 1.5, color: Colors.white),
-            ),
-          ),
+          ],
         ),
       );
     }

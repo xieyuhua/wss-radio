@@ -243,7 +243,8 @@ function loadSessions(){ return api('/sessions').then(function(d){ S.sessions = 
 function loadHot(){ return api('/hot-questions').then(function(d){ S.hot = d.items; }).catch(function(){ S.hot = []; }); }
 function loadModels(){ return api('/models').then(function(d){ S.models = d.items || []; }).catch(function(){ S.models = []; }); }
 
-function roleName(k){ return ({admin:'管理员',analyst:'数据分析',ops:'运维',viewer:'访客'})[k] || k; }
+function roleName(k){ return ({admin:'管理员',analyst:'数据分析专家',ops:'运维专家',viewer:'访客模式',
+  report:'报告撰写专家',finance:'财务分析专家',product:'产品助手',support:'客服助手'})[k] || k; }
 
 function renderApp(){
   $('#root').innerHTML =
@@ -293,7 +294,8 @@ function renderApp(){
 }
 
 // roleNames/colors for the session list badge.
-var ROLE_NAMES = {admin:'管理员',analyst:'数据分析',ops:'运维',viewer:'访客'};
+var ROLE_NAMES = {admin:'管理员',analyst:'数据分析专家',ops:'运维专家',viewer:'访客模式',
+  report:'报告撰写专家',finance:'财务分析专家',product:'产品助手',support:'客服助手'};
 var ROLE_COLORS = {admin:'#7c3aed',analyst:'#2563eb',ops:'#059669',viewer:'#6b7280'};
 
 function sessUpdated(s){
@@ -408,6 +410,10 @@ var EXPERTS = [
   {k:'analyst', n:'数据分析专家'},
   {k:'ops', n:'运维专家'},
   {k:'admin', n:'管理专家'},
+  {k:'report', n:'报告撰写专家'},
+  {k:'finance', n:'财务分析专家'},
+  {k:'product', n:'产品助手'},
+  {k:'support', n:'客服助手'},
   {k:'viewer', n:'访客模式'}
 ];
 
@@ -1229,6 +1235,10 @@ function renderLLM(el){
       '<div class="row"><input id="lmKey" type="password" placeholder="对话 API Key（留空/掩码则保持不变）"></div>' +
       '<div class="row"><input id="lmEBase" placeholder="Embedding Base URL（可留空复用对话地址）"><input id="lmEModel" placeholder="Embedding 模型名"></div>' +
       '<div class="row"><input id="lmEKey" type="password" placeholder="Embedding API Key（留空则保持不变）"><input id="lmEDim" type="number" placeholder="向量维度，如 1024"></div>' +
+      '<div class="muted" style="margin:14px 0 8px">语音识别（实时转文字）：OpenAI 兼容 /audio/transcriptions，' +
+        '如本地 faster-whisper 网关 http://127.0.0.1:8089/v1 + whisper-small。</div>' +
+      '<div class="row"><input id="lmABase" placeholder="ASR Base URL（留空复用对话地址）"><input id="lmAModel" placeholder="ASR 模型名，如 whisper-small"></div>' +
+      '<div class="row"><input id="lmAKey" type="password" placeholder="ASR API Key（留空复用对话 Key）"><button class="ghost" id="lmATest" style="flex:0 0 auto">测试语音识别</button></div>' +
       '<div class="row" style="margin-top:14px">' +
         '<button class="primary" id="lmSave">保存</button>' +
         '<button class="ghost" id="lmTest">测试连接</button>' +
@@ -1239,11 +1249,15 @@ function renderLLM(el){
     $('#lmKey').value = s.api_key||''; $('#lmEBase').value = s.embed_base_url||'';
     $('#lmEModel').value = s.embed_model||''; $('#lmEKey').value = s.embed_api_key||'';
     $('#lmEDim').value = s.embed_dim||1024;
+    $('#lmABase').value = s.asr_base_url||''; $('#lmAModel').value = s.asr_model||'';
+    $('#lmAKey').value = s.asr_api_key||'';
   }).catch(function(e){ $('#lmStatus').textContent = e.message; });
   function collect(){
     return { base_url:$('#lmBase').value.trim(), api_key:$('#lmKey').value.trim(), model:$('#lmModel').value.trim(),
       embed_base_url:$('#lmEBase').value.trim(), embed_api_key:$('#lmEKey').value.trim(),
-      embed_model:$('#lmEModel').value.trim(), embed_dim:parseInt($('#lmEDim').value)||1024 };
+      embed_model:$('#lmEModel').value.trim(), embed_dim:parseInt($('#lmEDim').value)||1024,
+      asr_base_url:$('#lmABase').value.trim(), asr_model:$('#lmAModel').value.trim(),
+      asr_api_key:$('#lmAKey').value.trim() };
   }
   $('#lmSave').onclick = function(){
     api('/llm', {method:'POST', body: JSON.stringify(collect())})
@@ -1257,6 +1271,12 @@ function renderLLM(el){
       if (r.embed_ok || r.embed_error) msg += ' | 向量: ' + (r.embed_ok?'OK':'失败 '+(r.embed_error||''));
       $('#lmStatus').textContent = msg;
     }).catch(function(e){ $('#lmStatus').textContent='失败: '+e.message; });
+  };
+  $('#lmATest').onclick = function(){
+    $('#lmStatus').textContent='测试语音识别…';
+    api('/asr/test', {method:'POST'}).then(function(r){
+      $('#lmStatus').textContent = r.ok ? '语音识别: OK' : '语音识别失败';
+    }).catch(function(e){ $('#lmStatus').textContent='语音识别失败: '+e.message; });
   };
 }
 
