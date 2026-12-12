@@ -943,19 +943,19 @@ function bubbleHtml(m, idx){
     return '<div class="u-row"><div class="u-bubble">'+esc(m.content)+'</div></div>';
   }
   var html = '<div class="a-card">';
-  // Related follow-up questions render at the end of the card.
-  if (m.plan) html += planHtml(m.plan);
   var live = S.streaming && idx === S.msgs.length-1;
-  // One combined "thinking & tools" block, collapsed into a summary once done.
+  // One combined "thinking & tools" block holding reasoning, the plan and the
+  // tool timeline; collapses into a summary once the turn finishes.
   var hasReason = !!(m.reasoning && m.reasoning.length);
   var hasTools = !!(m.tools && m.tools.length);
-  if (hasReason || hasTools) {
-    var running = live || (hasTools && m.tools.some(function(t){ return t.preview === '调用中…'; }));
+  var hasPlan = !!m.plan;
+  if (hasReason || hasTools || hasPlan) {
+    var toolsRunning = hasTools && m.tools.some(function(t){ return t.preview === '调用中…'; });
+    var running = live || toolsRunning;
     var totalMs = hasTools ? m.tools.reduce(function(a,t){ return a + (t.elapsed_ms||0); }, 0) : 0;
     var summary;
     if (running) {
-      summary = (hasTools && m.tools.some(function(t){ return t.preview === '调用中…'; }))
-        ? '正在调用工具…' : '正在思考…';
+      summary = toolsRunning ? '正在调用工具…' : '正在思考…';
     } else {
       var parts = [];
       if (hasReason) parts.push('思考 '+m.reasoning.length+' 字');
@@ -963,11 +963,13 @@ function bubbleHtml(m, idx){
         parts.push('工具 '+m.tools.length+' 次');
         if (totalMs > 0) parts.push('共 '+fmtMs(totalMs));
       }
+      if (!parts.length && hasPlan) parts.push('执行计划');
       summary = '思考与工具 · ' + parts.join(' · ');
     }
     var open = (live || running) ? ' open' : '';
     var body = '';
     if (hasReason) body += '<div class="body">'+esc(m.reasoning)+'</div>';
+    if (hasPlan) body += planHtml(m.plan);
     if (hasTools) {
       body += m.tools.map(function(t, i){
         var isRun = t.preview === '调用中…';

@@ -105,4 +105,23 @@ void main() {
     await tester.pump();
     expect(find.text('思考内容'), findsOneWidget);
   });
+
+  testWidgets('plan is rendered inside the process block', (tester) async {
+    final m = Msg(role: 'assistant', content: '答');
+    m.plan = {
+      'summary': '两步走',
+      'steps': [
+        {'step': '第一步'},
+        {'step': '第二步'},
+      ],
+    };
+    await _pump(tester, m, live: true);
+    // Live: plan steps are visible inside the expanded process block.
+    expect(find.textContaining('第一步'), findsOneWidget);
+    expect(find.textContaining('执行计划'), findsWidgets);
+
+    // Finished: the whole block collapses, steps hidden.
+    await _pump(tester, m, live: false);
+    expect(find.textContaining('第一步'), findsNothing);
+  });
 }

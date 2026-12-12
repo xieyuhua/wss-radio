@@ -190,14 +190,17 @@ class Bubble extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Reasoning + tool runs share one collapsible block (Yuanbao style).
-          if (msg.reasoning.isNotEmpty || msg.tools.isNotEmpty)
+          // Reasoning, plan and tool runs share one collapsible block
+          // (Yuanbao style); the plan is no longer a separate card.
+          if (msg.reasoning.isNotEmpty ||
+              msg.tools.isNotEmpty ||
+              msg.plan != null)
             ProcessPanel(
               reasoning: msg.reasoning,
               tools: msg.tools,
+              plan: msg.plan,
               live: live,
             ),
-          if (msg.plan != null) PlanBox(plan: msg.plan!),
           if (msg.content.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 2),
@@ -292,19 +295,22 @@ class RelatedQuestions extends StatelessWidget {
   }
 }
 
-/// One combined "思考与工具" block, mirroring Yuanbao: the model's reasoning
-/// and its tool runs live in a single collapsible panel. It stays expanded
-/// while the turn is streaming and collapses into one compact summary line
-/// once the answer is complete.
+/// One combined "思考与工具" block, mirroring Yuanbao: the model's reasoning,
+/// its execution plan and its tool runs all live in a single collapsible
+/// panel. It stays expanded while the turn is streaming and collapses into one
+/// compact summary line once the answer is complete.
 class ProcessPanel extends StatefulWidget {
   const ProcessPanel({
     super.key,
     required this.reasoning,
     required this.tools,
+    this.plan,
     this.live = false,
   });
   final String reasoning;
   final List<Map<String, dynamic>> tools;
+  // Optional proposed execution plan rendered above the tool timeline.
+  final Map<String, dynamic>? plan;
   final bool live;
 
   @override
@@ -339,7 +345,10 @@ class ProcessPanelState extends State<ProcessPanel> {
     const accent = Color(0xFF7C3AED);
     final hasReasoning = widget.reasoning.isNotEmpty;
     final hasTools = widget.tools.isNotEmpty;
-    if (!hasReasoning && !hasTools) return const SizedBox.shrink();
+    final hasPlan = widget.plan != null;
+    if (!hasReasoning && !hasTools && !hasPlan) {
+      return const SizedBox.shrink();
+    }
 
     final totalMs = widget.tools.fold<int>(
         0, (a, t) => a + ((t['elapsed_ms'] as num?)?.toInt() ?? 0));
@@ -354,6 +363,8 @@ class ProcessPanelState extends State<ProcessPanel> {
         parts.add('工具 ${widget.tools.length} 次');
         if (totalMs > 0) parts.add('共 ${fmtElapsed(totalMs)}');
       }
+      // A plan-only turn (no reasoning/tools) still needs a readable header.
+      if (parts.isEmpty && hasPlan) parts.add('执行计划');
       liveLabel = parts.join(' · ');
     } else {
       liveLabel = _toolsRunning || hasTools ? '正在调用工具…' : '正在思考…';
@@ -426,9 +437,16 @@ class ProcessPanelState extends State<ProcessPanel> {
                   ),
                 ),
               ),
+            // Plan and tools sit inside the same block, above the answer.
+            if (hasPlan)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                child: PlanBox(plan: widget.plan!, embedded: true),
+              ),
             if (hasTools)
               Padding(
-                padding: EdgeInsets.fromLTRB(8, 0, 8, hasReasoning ? 8 : 0),
+                padding: EdgeInsets.fromLTRB(
+                    8, 0, 8, (hasReasoning || hasPlan) ? 8 : 0),
                 child: _ToolTimeline(tools: widget.tools),
               ),
             const SizedBox(height: 8),
@@ -755,14 +773,17 @@ class StatsLine extends StatelessWidget {
 }
 
 class PlanBox extends StatelessWidget {
-  const PlanBox({super.key, required this.plan});
+  const PlanBox({super.key, required this.plan, this.embedded = false});
   final Map<String, dynamic> plan;
+  // When embedded inside ProcessPanel the outer margin is dropped so the plan
+  // sits flush with the reasoning/tool content.
+  final bool embedded;
 
   @override
   Widget build(BuildContext context) {
     final steps = (plan['steps'] as List?) ?? [];
     return Container(
-      margin: const EdgeInsets.only(bottom: 8),
+      margin: embedded ? EdgeInsets.zero : const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: const Color(0xFFEFF6FF),
