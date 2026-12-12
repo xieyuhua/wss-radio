@@ -808,50 +808,97 @@ class _Bubble extends StatelessWidget {
         ),
       );
     }
+    // Assistant message: a large rounded white card (Yuanbao-style) that holds
+    // reasoning, plan, markdown, attachments (tables/charts) and a collapsible
+    // tool-call row, with a muted stats footer.
     return Container(
       width: double.infinity,
-      margin: const EdgeInsets.symmetric(vertical: 5),
-      padding: const EdgeInsets.all(12),
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFEDF0F5)),
         boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 8)
+          BoxShadow(
+            color: Colors.black.withOpacity(0.04),
+            blurRadius: 12,
+            offset: const Offset(0, 2),
+          )
         ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (msg.reasoning.isNotEmpty)
-            Theme(
-              data:
-                  Theme.of(context).copyWith(dividerColor: Colors.transparent),
-              child: ExpansionTile(
-                tilePadding: EdgeInsets.zero,
-                childrenPadding: EdgeInsets.zero,
-                dense: true,
-                title: const Text('思考过程',
-                    style: TextStyle(fontSize: 12, color: Colors.indigo)),
-                children: [
-                  Text(msg.reasoning,
-                      style:
-                          const TextStyle(fontSize: 12, color: Colors.black54)),
-                ],
-              ),
-            ),
+          if (msg.reasoning.isNotEmpty) _ReasoningRow(reasoning: msg.reasoning),
           if (msg.plan != null) _PlanBox(plan: msg.plan!),
           if (msg.content.isNotEmpty)
-            MarkdownBody(
-              data: msg.content,
-              selectable: true,
-              styleSheet: _mdStyle(context),
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: MarkdownBody(
+                data: msg.content,
+                selectable: true,
+                styleSheet: _mdStyle(context),
+              ),
             ),
           if (msg.attachments != null) _Attachments(atts: msg.attachments!),
-          // Tools collapsed by default; footer shows time + tokens.
           if (msg.tools.isNotEmpty) _ToolPanel(tools: msg.tools),
           if (msg.stats != null) _StatsLine(stats: msg.stats!),
         ],
       ),
+    );
+  }
+}
+
+/// Yuanbao-style "思考过程" row: label + chevron, expands to show the reasoning.
+class _ReasoningRow extends StatefulWidget {
+  const _ReasoningRow({required this.reasoning});
+  final String reasoning;
+
+  @override
+  State<_ReasoningRow> createState() => _ReasoningRowState();
+}
+
+class _ReasoningRowState extends State<_ReasoningRow> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => setState(() => _open = !_open),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(
+              children: [
+                Text('思考过程',
+                    style: TextStyle(
+                        fontSize: 13, color: Colors.grey.shade600)),
+                const Spacer(),
+                AnimatedRotation(
+                  turns: _open ? 0.5 : 0,
+                  duration: const Duration(milliseconds: 150),
+                  child: Icon(Icons.keyboard_arrow_down,
+                      size: 20, color: Colors.grey.shade500),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (_open)
+          Padding(
+            padding: const EdgeInsets.only(top: 4, bottom: 6),
+            child: Text(
+              widget.reasoning,
+              style: TextStyle(
+                  fontSize: 12.5, height: 1.55, color: Colors.grey.shade700),
+            ),
+          ),
+        const Divider(height: 14, color: Color(0xFFF1F5F9)),
+      ],
     );
   }
 }
@@ -1772,58 +1819,100 @@ class _PlanBox extends StatelessWidget {
   }
 }
 
-class _ToolPanel extends StatelessWidget {
+/// Yuanbao-style collapsed row: "工具调用 N 次 · 共 Xms" with a chevron.
+class _ToolPanel extends StatefulWidget {
   const _ToolPanel({required this.tools});
   final List<Map<String, dynamic>> tools;
 
   @override
+  State<_ToolPanel> createState() => _ToolPanelState();
+}
+
+class _ToolPanelState extends State<_ToolPanel> {
+  bool _open = false;
+
+  @override
   Widget build(BuildContext context) {
+    final tools = widget.tools;
     final totalMs = tools.fold<int>(
         0, (a, t) => a + ((t['elapsed_ms'] as num?)?.toInt() ?? 0));
     return Container(
-      margin: const EdgeInsets.only(top: 8),
+      margin: const EdgeInsets.only(top: 10),
       decoration: BoxDecoration(
-        color: const Color(0xFFFAFAFA),
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: const Color(0xFFE5E7EB)),
+        color: const Color(0xFFF7F8FA),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFEEF0F4)),
       ),
-      child: Theme(
-        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
-          tilePadding: const EdgeInsets.symmetric(horizontal: 11),
-          childrenPadding: const EdgeInsets.only(bottom: 6),
-          dense: true,
-          title: Text('工具调用 ${tools.length} 次 · 共 ${totalMs}ms',
-              style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
-          children: tools.map((t) {
-            final ms = (t['elapsed_ms'] as num?)?.toInt();
-            final preview = t['preview'];
-            return Padding(
-              padding: const EdgeInsets.fromLTRB(11, 4, 11, 4),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+      child: Column(
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => setState(() => _open = !_open),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+              child: Row(
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text('工具 ${t['name']}',
-                          style: const TextStyle(
-                              fontSize: 12, fontWeight: FontWeight.w600)),
-                      if (ms != null)
-                        Text('${ms}ms',
-                            style: const TextStyle(
-                                fontSize: 11, color: Colors.grey)),
-                    ],
-                  ),
-                  if (preview != null)
-                    Text('$preview',
+                  Icon(Icons.build_circle_outlined,
+                      size: 16, color: Colors.grey.shade500),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text('工具调用 ${tools.length} 次 · 共 ${totalMs}ms',
                         style: const TextStyle(
-                            fontSize: 11, color: Color(0xFF64748B))),
+                            fontSize: 12.5, color: Color(0xFF6B7280))),
+                  ),
+                  AnimatedRotation(
+                    turns: _open ? 0.5 : 0,
+                    duration: const Duration(milliseconds: 150),
+                    child: Icon(Icons.keyboard_arrow_down,
+                        size: 20, color: Colors.grey.shade500),
+                  ),
                 ],
               ),
-            );
-          }).toList(),
-        ),
+            ),
+          ),
+          if (_open)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+              child: Column(
+                children: tools.map((t) {
+                  final ms = (t['elapsed_ms'] as num?)?.toInt();
+                  final preview = t['preview'];
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text('${t['name']}',
+                                  style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: Color(0xFF334155))),
+                            ),
+                            if (ms != null)
+                              Text('${ms}ms',
+                                  style: const TextStyle(
+                                      fontSize: 11, color: Colors.grey)),
+                          ],
+                        ),
+                        if (preview != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Text('$preview',
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontSize: 11, color: Color(0xFF64748B))),
+                          ),
+                      ],
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -1845,8 +1934,8 @@ String _fmtDuration(int ms) {
   if (ms < 1000) return '${ms}ms';
   if (ms < 60000) return '${(ms / 1000).toStringAsFixed(1)}s';
   final m = ms ~/ 60000;
-  final s = (ms % 60000) ~/ 1000;
-  return '${m}m ${s}s';
+  final sec = (ms % 60000) ~/ 1000;
+  return '${m}m ${sec}s';
 }
 
 class _StatsLine extends StatelessWidget {
@@ -1921,26 +2010,40 @@ class _ChartView extends StatelessWidget {
                   style: const TextStyle(
                       fontSize: 13, fontWeight: FontWeight.w600)),
             ),
-          if (type == 'pie' || type == 'donut')
-            _PieChart(
-              labels: labels,
-              values: series.values.first,
-              colors: _colors,
-              donut: type == 'donut',
-            )
-          else
-            SizedBox(
-              height: height,
-              child: CustomPaint(
-                painter: _CartesianPainter(
-                  labels: labels,
-                  series: series,
-                  colors: _colors,
-                  chartType: type,
-                ),
-                child: const SizedBox.expand(),
-              ),
+          // Pinch-to-zoom and pan the plot area; the title/legend stay fixed.
+          ClipRect(
+            child: InteractiveViewer(
+              minScale: 1.0,
+              maxScale: 6.0,
+              // Allow one-finger pan of the chart and two-finger zoom. When the
+              // chart is at 1x the list scroll still wins because there is
+              // nothing to pan horizontally.
+              panEnabled: true,
+              scaleEnabled: true,
+              boundaryMargin: const EdgeInsets.all(24),
+              clipBehavior: Clip.hardEdge,
+              child: type == 'pie' || type == 'donut'
+                  ? _PieChart(
+                      labels: labels,
+                      values: series.values.first,
+                      colors: _colors,
+                      donut: type == 'donut',
+                    )
+                  : SizedBox(
+                      height: height,
+                      width: double.infinity,
+                      child: CustomPaint(
+                        painter: _CartesianPainter(
+                          labels: labels,
+                          series: series,
+                          colors: _colors,
+                          chartType: type,
+                        ),
+                        child: const SizedBox.expand(),
+                      ),
+                    ),
             ),
+          ),
           const SizedBox(height: 8),
           Wrap(
             spacing: 12,
