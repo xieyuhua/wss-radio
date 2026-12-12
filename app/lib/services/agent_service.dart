@@ -1,10 +1,12 @@
+// HTTP client for the AI assistant module: streaming chat (SSE), sessions,
+// model profiles, knowledge base, notes, skills and voice transcription.
 import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
-/// One SSE event from the agent chat stream.
+// One SSE event from the agent chat stream.
 class AgentEvent {
   AgentEvent(this.type, this.data);
   final String type;

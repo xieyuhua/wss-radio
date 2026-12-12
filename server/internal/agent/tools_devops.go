@@ -21,17 +21,17 @@ import (
 
 // Developer / ops tool keys.
 const (
-	ToolEncode       = "encode"
-	ToolHash         = "hash"
-	ToolRegex        = "regex_tool"
-	ToolTimestamp    = "timestamp"
-	ToolUUID         = "uuid_gen"
-	ToolSystemInfo   = "system_info"
-	ToolPortCheck    = "port_check"
-	ToolPing         = "ping"
-	ToolDNSLookup    = "dns_lookup"
-	ToolProcessList  = "process_list"
-	ToolHTTPProbe    = "http_probe"
+	ToolEncode      = "encode"
+	ToolHash        = "hash"
+	ToolRegex       = "regex_tool"
+	ToolTimestamp   = "timestamp"
+	ToolUUID        = "uuid_gen"
+	ToolSystemInfo  = "system_info"
+	ToolPortCheck   = "port_check"
+	ToolPing        = "ping"
+	ToolDNSLookup   = "dns_lookup"
+	ToolProcessList = "process_list"
+	ToolHTTPProbe   = "http_probe"
 )
 
 // devOpsToolSpecs returns schemas for the developer and operations tools.
@@ -90,7 +90,7 @@ func devOpsToolSpecs(enabled map[string]bool) []ToolSpec {
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"value":  map[string]any{"type": "string", "description": "时间戳秒/毫秒或日期字符串；留空为当前时间"},
+				"value":    map[string]any{"type": "string", "description": "时间戳秒/毫秒或日期字符串；留空为当前时间"},
 				"tz_hours": map[string]any{"type": "integer", "description": "时区偏移小时，默认 8（东八区）"},
 			},
 		},
@@ -110,7 +110,7 @@ func devOpsToolSpecs(enabled map[string]bool) []ToolSpec {
 	add(ToolSpec{Type: "function", Function: FunctionDef{
 		Name:        ToolSystemInfo,
 		Description: "读取运行主机的系统信息：操作系统、架构、CPU 数、主机名、当前时间与进程信息。",
-		Parameters: map[string]any{"type": "object", "properties": map[string]any{}},
+		Parameters:  map[string]any{"type": "object", "properties": map[string]any{}},
 	}})
 
 	add(ToolSpec{Type: "function", Function: FunctionDef{
@@ -120,8 +120,8 @@ func devOpsToolSpecs(enabled map[string]bool) []ToolSpec {
 			"type":     "object",
 			"required": []string{"host", "port"},
 			"properties": map[string]any{
-				"host":    map[string]any{"type": "string"},
-				"port":    map[string]any{"type": "integer"},
+				"host":       map[string]any{"type": "string"},
+				"port":       map[string]any{"type": "integer"},
 				"timeout_ms": map[string]any{"type": "integer", "description": "超时毫秒，默认 2000"},
 			},
 		},

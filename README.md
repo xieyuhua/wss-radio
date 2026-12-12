@@ -21,14 +21,36 @@ Flutter App ──分片 HTTP(seq)──> Gin API ──> MySQL（元数据/分�
 ## 目录
 
 ```
-server/            Go 服务端
-  cmd/api           HTTP API 入口
-  cmd/worker        转码 Worker
-  internal/         config/model/repo/service/handler/storage/queue/ffmpeg
-  cmd/fakestore     极简 S3 桩（仅本地联调，无鉴权）
-docker-compose.yml  mysql + redis + 对象存储 + api + worker
-app/               Flutter 客户端
+server/                    Go 服务端
+  cmd/api                  HTTP API 入口（录音 API + Agent 控制台）
+  cmd/worker               asynq 转码 Worker
+  cmd/mockllm              本地 Mock LLM（联调，无外部依赖）
+  cmd/fakestore            极简 S3 桩（仅本地联调，无鉴权）
+  internal/config          环境变量配置
+  internal/model           GORM 实体与状态枚举
+  internal/repo            数据访问层（MySQL）
+  internal/service         业务逻辑（认证/录音/消息/转写）
+  internal/handler         HTTP 处理器与内置管理页模板
+  internal/middleware      JWT 鉴权与角色校验
+  internal/storage         S3 兼容对象存储客户端
+  internal/queue           asynq 任务定义与入队
+  internal/ffmpeg          ffmpeg/ffprobe 转码封装
+  internal/mqtt            内嵌 MQTT Broker 与发布器
+  internal/agent           AI 助手（见下方「AI 智能助手」）
+docker-compose.yml         mysql + redis + 对象存储 + api + worker
+app/                       Flutter 客户端
+  lib/api                  REST 客户端
+  lib/models               数据模型
+  lib/services             业务服务（录音/推送/保活/会话/AI）
+  lib/pages                页面
+  lib/widgets              可复用组件（AI 对话框/图表/面板等）
 ```
+
+### 分层约定
+
+- **handler → service → repo** 单向依赖：handler 不含业务规则，service 不拼 SQL，repo 不感知 HTTP。
+- **agent 包**内部按职责拆分：`http_*.go` 只做路由与参数解析，`runner/prompt/plan/dispatch` 负责对话编排，`tools_*.go` 是工具实现，`model/store` 是持久化。
+- **Flutter** 页面仅负责装配与交互，重逻辑放在 `services`，展示组件放在 `widgets` 并保持无副作用。
 
 ## 快速启动
 

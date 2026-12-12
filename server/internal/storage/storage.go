@@ -1,3 +1,5 @@
+// Package storage is the S3-compatible object store client (RustFS, MinIO,
+// OSS, AWS S3) used for raw audio chunks and transcoded MP3 files.
 package storage
 
 import (

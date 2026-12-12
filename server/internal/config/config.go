@@ -1,3 +1,5 @@
+// Package config loads all runtime settings from environment variables,
+// applying safe development defaults so the service boots without a .env file.
 package config
 
 import (

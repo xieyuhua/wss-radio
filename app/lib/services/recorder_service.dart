@@ -1,3 +1,5 @@
+// Streams PCM16 from the microphone, buffers ~5s chunks and uploads each one
+// while recording continues, with local session persistence for resume.
 import 'dart:async';
 import 'dart:typed_data';
 import 'dart:convert';
@@ -13,7 +15,7 @@ import '../api/api_client.dart';
 import '../models/recording.dart';
 import 'keep_alive_service.dart';
 
-/// Records PCM16 audio via platform streaming, buffering ~5s segments and
+// Records PCM16 audio via platform streaming, buffering ~5s segments and
 /// uploading each one as a chunk while recording continues.
 ///
 /// PCM is platform-uniform: the server is told the exact rate/channels via

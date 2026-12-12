@@ -1,3 +1,5 @@
+// Package repo implements data access for the MySQL database. Repositories
+// encapsulate GORM queries so the service layer never builds SQL directly.
 package repo
 
 import (

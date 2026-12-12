@@ -1,3 +1,5 @@
+// Keeps recording alive in the background: foreground service notification,
+// battery-optimization exemption and boot-time state restoration.
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -7,7 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const _kUserEnabled = 'keep_alive_user_enabled';
 
-/// Manages Android foreground-service keep-alive so the recording/upload and
+// Manages Android foreground-service keep-alive so the recording/upload and
 /// MQTT connection survive the app leaving the foreground.
 class KeepAliveService {
   /// Must be called once before [start].

@@ -1,3 +1,5 @@
+// Package model defines GORM entities (users, recordings, chunks, messages)
+// and their status enums.
 package model
 
 import (

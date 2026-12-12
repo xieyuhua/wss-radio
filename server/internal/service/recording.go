@@ -1,3 +1,5 @@
+// Package service holds business logic shared by HTTP handlers and workers:
+// authentication, recordings, messages, and transcription workflows.
 package service
 
 import (

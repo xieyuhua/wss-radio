@@ -1,3 +1,5 @@
+// Package queue defines asynq task types and helpers for enqueuing background
+// work (audio transcoding) with retries and dead-letter handling.
 package queue
 
 import (

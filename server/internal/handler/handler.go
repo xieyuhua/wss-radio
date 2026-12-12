@@ -1,3 +1,6 @@
+// Package handler exposes the HTTP surface: recording upload/playback, admin
+// pages, messaging, and app upgrade endpoints. Handlers stay thin and delegate
+// business rules to the service layer.
 package handler
 
 import (

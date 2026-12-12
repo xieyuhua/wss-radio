@@ -1,3 +1,5 @@
+// Package middleware provides Gin middleware for JWT authentication and role
+// checks shared by the recording API and the admin console.
 package middleware
 
 import (

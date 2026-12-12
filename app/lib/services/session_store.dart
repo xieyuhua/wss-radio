@@ -1,3 +1,5 @@
+// Holds the recording-app login session (JWT, user, server base URL) and
+// persists it with SharedPreferences.
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -6,7 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../api/api_client.dart';
 import '../models/recording.dart';
 
-/// Holds auth state and persists the JWT. UI listens via ChangeNotifier.
+// Holds auth state and persists the JWT. UI listens via ChangeNotifier.
 class SessionStore extends ChangeNotifier {
   SessionStore(this._api) {
     _api.token = null;

@@ -1,3 +1,5 @@
+// Package ffmpeg wraps the external ffmpeg/ffprobe binaries used to transcode
+// recorded audio chunks (PCM, WebM, M4A) into a normalized MP3.
 package ffmpeg
 
 import (

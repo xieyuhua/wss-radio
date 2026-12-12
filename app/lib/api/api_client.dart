@@ -1,3 +1,5 @@
+// Typed REST client for the recording API (auth, recordings, chunks,
+// playback, messaging) built on Dio.
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -5,7 +7,7 @@ import 'package:dio/dio.dart';
 import '../models/recording.dart';
 import '../services/push_service.dart';
 
-/// Thrown for non-2xx responses, with a human-readable message.
+// Thrown for non-2xx responses, with a human-readable message.
 class ApiException implements Exception {
   ApiException(this.statusCode, this.message);
 

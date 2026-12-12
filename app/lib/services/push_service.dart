@@ -1,3 +1,5 @@
+// Realtime push over MQTT: subscribes to notification topics, raises local
+// notifications and tracks the unread badge count.
 import 'dart:async';
 import 'dart:convert';
 
@@ -10,7 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/recording.dart';
 
-/// A push received from the self-hosted MQTT broker.
+// A push received from the self-hosted MQTT broker.
 class PushMessage {
   PushMessage({
     required this.messageId,

@@ -1,3 +1,5 @@
+// Package mqtt hosts the embedded MQTT broker (mochi-mqtt) and publishes
+// realtime notifications such as new-message and recording-status events.
 package mqtt
 
 import (
