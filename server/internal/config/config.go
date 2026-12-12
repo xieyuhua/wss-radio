@@ -44,6 +44,7 @@ type Config struct {
 	AgentEmbedModel   string
 	AgentEmbedDim     int
 	AgentASRModel     string
+	AgentASRBaseURL   string
 	AgentAdminUser    string
 	AgentAdminPass    string
 
@@ -90,6 +91,7 @@ func Load() (*Config, error) {
 		AgentEmbedModel:      getEnv("AGENT_EMBED_MODEL", "text-embedding-3-small"),
 		AgentEmbedDim:        getEnvInt("AGENT_EMBED_DIM", 1024),
 		AgentASRModel:        getEnv("AGENT_ASR_MODEL", "whisper-1"),
+		AgentASRBaseURL:      getEnv("AGENT_ASR_BASE_URL", ""),
 		AgentAdminUser:       getEnv("AGENT_ADMIN_USER", "agent"),
 		AgentAdminPass:       getEnv("AGENT_ADMIN_PASS", "agent123"),
 		AppLatestVersion:     getEnv("APP_LATEST_VERSION", "0.8.0"),

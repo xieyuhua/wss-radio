@@ -1,0 +1,96 @@
+package agent
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+)
+
+func (h *HTTPHandler) chat(c *gin.Context) {
+	var req struct {
+		SessionID     uint64 `json:"session_id"`
+		RoleKey       string `json:"role_key"`
+		Input         string `json:"input"`
+		ClarifyAnswer string `json:"clarify_answer"`
+		PlanApproved  bool   `json:"plan_approved"`
+		ProfileID     uint64 `json:"profile_id"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Input) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "输入不能为空"})
+		return
+	}
+	if req.RoleKey == "" {
+		req.RoleKey = c.GetString("role")
+	}
+
+	c.Header("Content-Type", "text/event-stream")
+	c.Header("Cache-Control", "no-cache")
+	c.Header("Connection", "keep-alive")
+	c.Header("X-Accel-Buffering", "no")
+
+	flusher, ok := c.Writer.(http.Flusher)
+	if !ok {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "streaming unsupported"})
+		return
+	}
+	flusher.Flush()
+
+	runner := NewRunner(h.store, h.provider.ForProfile(req.ProfileID), h.kb, h.ds, h.mcp)
+	emit := func(ev Event) error {
+		b, err := json.Marshal(ev)
+		if err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(c.Writer, "data: %s\n\n", b); err != nil {
+			return err
+		}
+		flusher.Flush()
+		return nil
+	}
+
+	if err := runner.Run(c.Request.Context(), RunRequest{
+		SessionID: req.SessionID, UserID: uid(c), RoleKey: req.RoleKey,
+		UserInput: req.Input, ClarifyAnswer: req.ClarifyAnswer, PlanApproved: req.PlanApproved,
+		ProfileID: req.ProfileID,
+	}, emit); err != nil {
+		_ = emit(Event{Type: "error", Data: err.Error()})
+	}
+}
+
+// transcribe accepts a raw audio body (?lang=zh) and returns recognized text.
+// The app records short clips and posts them here for realtime-ish dictation.
+func (h *HTTPHandler) transcribe(c *gin.Context) {
+	audio, err := io.ReadAll(io.LimitReader(c.Request.Body, 25<<20))
+	if err != nil || len(audio) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "音频为空"})
+		return
+	}
+	mimeType := c.GetHeader("Content-Type")
+	filename := queryDefault(c, "filename", "audio.wav")
+	lang := c.DefaultQuery("lang", "zh")
+	text, err := h.asr.Transcribe(c.Request.Context(), audio, filename, mimeType, lang)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"text": text})
+}
+
+func queryDefault(c *gin.Context, key, def string) string {
+	if v := c.Query(key); v != "" {
+		return v
+	}
+	return def
+}
+
+// ---- misc ----
+
+func (h *HTTPHandler) hotQuestions(c *gin.Context) {
+	var qs []HotQuestion
+	h.store.DB.Order("hits DESC").Limit(8).Find(&qs)
+	c.JSON(http.StatusOK, gin.H{"items": qs})
+}

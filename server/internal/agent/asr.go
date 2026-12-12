@@ -61,7 +61,11 @@ func (a *ASRService) Transcribe(ctx context.Context, audio []byte, filename, mim
 	_ = mw.WriteField("response_format", "json")
 	_ = mw.Close()
 
-	url := strings.TrimRight(cfg.BaseURL, "/") + "/audio/transcriptions"
+	base := cfg.ASRBaseURL
+	if base == "" {
+		base = cfg.BaseURL
+	}
+	url := strings.TrimRight(base, "/") + "/audio/transcriptions"
 	reqCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, url, &body)

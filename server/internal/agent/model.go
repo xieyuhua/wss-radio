@@ -193,6 +193,7 @@ type LLMSetting struct {
 	EmbedModel   string    `gorm:"size:100" json:"embed_model"`
 	EmbedDim     int       `json:"embed_dim"`
 	ASRModel     string    `gorm:"size:100" json:"asr_model"`
+	ASRBaseURL   string    `gorm:"size:500" json:"asr_base_url"`
 	UpdatedAt    time.Time `json:"updated_at"`
 }
 

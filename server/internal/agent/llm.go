@@ -22,6 +22,7 @@ type LLMConfig struct {
 	EmbeddingModel string
 	EmbeddingDim   int
 	ASRModel       string // transcription model, e.g. whisper-1
+	ASRBaseURL     string // defaults to BaseURL when empty
 	Timeout        time.Duration
 }
 
