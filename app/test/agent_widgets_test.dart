@@ -15,13 +15,6 @@ Map<String, dynamic> _sess(int id) => {
       'updated_at': DateTime.now().toIso8601String(),
     };
 
-Widget _host(Widget child) => MaterialApp(
-      home: Scaffold(
-        drawer: child is SessionDrawer ? child : null,
-        body: child is SessionDrawer ? const Text('body') : child,
-      ),
-    );
-
 void main() {
   testWidgets('SessionDrawer renders as Scaffold drawer (history menu)',
       (tester) async {

@@ -54,9 +54,28 @@ class AgentService extends ChangeNotifier {
     return (resp.data['id'] as num).toInt();
   }
 
-  Future<List<Map<String, dynamic>>> messages(int sessionId) async {
-    final resp = await _dio.get('/api/agent/sessions/$sessionId', options: Options(headers: _auth));
-    return (resp.data['messages'] as List).cast<Map<String, dynamic>>();
+  /// Loads one page of a session's messages. Without [beforeId] the newest
+  /// page is returned; pass the previous `nextBeforeId` to load older pages.
+  Future<
+      ({
+        List<Map<String, dynamic>> messages,
+        bool hasMore,
+        int nextBeforeId,
+      })> messages(int sessionId, {int limit = 30, int beforeId = 0}) async {
+    final resp = await _dio.get(
+      '/api/agent/sessions/$sessionId',
+      queryParameters: {
+        'limit': limit,
+        if (beforeId > 0) 'before_id': beforeId,
+      },
+      options: Options(headers: _auth),
+    );
+    final data = resp.data as Map<String, dynamic>;
+    return (
+      messages: (data['messages'] as List).cast<Map<String, dynamic>>(),
+      hasMore: data['has_more'] == true,
+      nextBeforeId: (data['next_before_id'] as num?)?.toInt() ?? 0,
+    );
   }
 
   Future<List<String>> hotQuestions() async {

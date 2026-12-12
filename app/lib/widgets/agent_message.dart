@@ -13,6 +13,8 @@ class Msg {
   final List<Map<String, dynamic>> tools = [];
   Map<String, dynamic>? stats; // elapsed/tokens/tools from server
   Map<String, dynamic>? plan; // proposed execution plan
+  // Related follow-up questions suggested after the answer.
+  List<String> related = const [];
 }
 
 
@@ -111,8 +113,10 @@ class FileChips extends StatelessWidget {
 }
 
 class Bubble extends StatelessWidget {
-  const Bubble({super.key, required this.msg});
+  const Bubble({super.key, required this.msg, this.onRelatedTap});
   final Msg msg;
+  // Tapping a related question sends it as the next turn.
+  final ValueChanged<String>? onRelatedTap;
 
   @override
   Widget build(BuildContext context) {
@@ -196,7 +200,84 @@ class Bubble extends StatelessWidget {
             ),
           if (msg.attachments != null) Attachments(atts: msg.attachments!),
           if (msg.tools.isNotEmpty) ToolPanel(tools: msg.tools),
+          if (msg.related.isNotEmpty)
+            RelatedQuestions(
+              questions: msg.related,
+              onTap: onRelatedTap,
+            ),
           if (msg.stats != null) StatsLine(stats: msg.stats!),
+        ],
+      ),
+    );
+  }
+}
+
+/// Yuanbao-style follow-up suggestions: a short label plus tappable question
+/// chips. Tapping one sends it; the user can ignore them or type their own.
+class RelatedQuestions extends StatelessWidget {
+  const RelatedQuestions({super.key, required this.questions, this.onTap});
+  final List<String> questions;
+  final ValueChanged<String>? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.auto_awesome,
+                  size: 13, color: Color(0xFF2563EB)),
+              const SizedBox(width: 5),
+              Text('猜你想问',
+                  style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.grey.shade600)),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: questions
+                .map((q) => Material(
+                      color: const Color(0xFFF4F6F9),
+                      borderRadius: BorderRadius.circular(16),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: onTap == null ? null : () => onTap!(q),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 11, vertical: 7),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                                color: const Color(0xFFE8ECF2)),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(q,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        fontSize: 12.5,
+                                        color: Color(0xFF334155))),
+                              ),
+                              const SizedBox(width: 3),
+                              const Icon(Icons.north_east,
+                                  size: 12, color: Color(0xFF94A3B8)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ))
+                .toList(),
+          ),
         ],
       ),
     );

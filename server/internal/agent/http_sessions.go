@@ -48,6 +48,10 @@ func (h *HTTPHandler) createSession(c *gin.Context) {
 	c.JSON(http.StatusOK, sess)
 }
 
+// getSession returns one page of a session's messages. The latest page comes
+// first (limit, no before_id); older pages pass before_id = next_before_id.
+// Tool-call placeholder rows and tool results are omitted so page sizes match
+// what the chat UI actually renders.
 func (h *HTTPHandler) getSession(c *gin.Context) {
 	id, _ := strconv.ParseUint(c.Param("id"), 10, 64)
 	var sess ChatSession
@@ -55,9 +59,38 @@ func (h *HTTPHandler) getSession(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "会话不存在"})
 		return
 	}
+
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "30"))
+	if limit <= 0 || limit > 100 {
+		limit = 30
+	}
+	beforeID, _ := strconv.ParseUint(c.Query("before_id"), 10, 64)
+
+	q := h.store.DB.Where("session_id = ? AND role IN ?", id, []string{MsgUser, MsgAssistant}).
+		Where("NOT (role = ? AND content = '')", MsgAssistant)
+	if beforeID > 0 {
+		q = q.Where("id < ?", beforeID)
+	}
 	var msgs []ChatMessage
-	h.store.DB.Where("session_id = ?", id).Order("id ASC").Find(&msgs)
-	c.JSON(http.StatusOK, gin.H{"session": sess, "messages": msgs})
+	// Fetch newest-first so limit applies to the end of the conversation.
+	q.Order("id DESC").Limit(limit + 1).Find(&msgs)
+
+	hasMore := len(msgs) > limit
+	if hasMore {
+		msgs = msgs[:limit]
+	}
+	// Reverse into chronological order for rendering.
+	for i, j := 0, len(msgs)-1; i < j; i, j = i+1, j-1 {
+		msgs[i], msgs[j] = msgs[j], msgs[i]
+	}
+	nextBefore := uint64(0)
+	if hasMore && len(msgs) > 0 {
+		nextBefore = msgs[0].ID
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"session": sess, "messages": msgs,
+		"has_more": hasMore, "next_before_id": nextBefore,
+	})
 }
 
 // deleteAllSessions removes every session (and its messages) for the user.

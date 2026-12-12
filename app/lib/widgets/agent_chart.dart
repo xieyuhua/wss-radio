@@ -16,27 +16,78 @@ class ChartView extends StatelessWidget {
     Color(0xFF8B5CF6),
   ];
 
-  List<String> get _labels =>
-      (spec['labels'] as List?)?.map((e) => '$e').toList() ?? const [];
+  List<String> get _labels {
+    final raw = spec['labels'];
+    if (raw is List) return raw.map((e) => '$e').toList();
+    return const [];
+  }
 
+  /// Coerces one series value to a number; strings like "12" are accepted,
+  /// anything else becomes 0 so a malformed reply never crashes the bubble.
+  static double _toDouble(dynamic v) {
+    if (v is num) return v.toDouble();
+    if (v is String) return double.tryParse(v.trim()) ?? 0;
+    return 0;
+  }
+
+  static List<double>? _toSeriesList(dynamic v) {
+    if (v is List) return v.map(_toDouble).toList();
+    return null;
+  }
+
+  /// Accepts both the canonical `{name: [numbers]}` object and the common
+  /// LLM variants `[{name, data:[...]}]` or `[numbers]`; invalid entries are
+  /// skipped instead of throwing (which rendered a grey ErrorWidget).
   Map<String, List<double>> get _series {
-    final raw = spec['series'] as Map?;
-    if (raw == null) return {};
-    return raw.map((k, v) => MapEntry('$k',
-        (v as List).map((e) => (e as num).toDouble()).toList()));
+    final raw = spec['series'];
+    if (raw is Map) {
+      final out = <String, List<double>>{};
+      raw.forEach((k, v) {
+        final list = _toSeriesList(v);
+        if (list != null) out['$k'] = list;
+      });
+      return out;
+    }
+    if (raw is List) {
+      final out = <String, List<double>>{};
+      for (var i = 0; i < raw.length; i++) {
+        final item = raw[i];
+        if (item is Map) {
+          final name = '${item['name'] ?? item['label'] ?? '系列${i + 1}'}';
+          final list = _toSeriesList(item['data'] ?? item['values'] ?? item['value']);
+          if (list != null) out[name] = list;
+        } else if (item is num) {
+          // A bare number list becomes one unnamed series.
+          out.putIfAbsent('数值', () => <double>[]).add(item.toDouble());
+        }
+      }
+      return out;
+    }
+    return const {};
   }
 
   @override
   Widget build(BuildContext context) {
-    final labels = _labels;
+    var labels = _labels;
     final series = _series;
-    if (labels.isEmpty || series.isEmpty) {
+    // Drop empty series and pad labels so painters never index out of range.
+    series.removeWhere((_, v) => v.isEmpty);
+    if (series.isEmpty) {
       return const Text('（无图表数据）',
           style: TextStyle(fontSize: 11, color: Colors.grey));
     }
     final type = (spec['type'] as String?) ?? 'bar';
     final title = (spec['title'] as String?) ?? '';
     final height = (type == 'pie' || type == 'donut') ? 220.0 : 240.0;
+    final maxLen = series.values
+        .map((v) => v.length)
+        .fold<int>(0, (a, b) => a > b ? a : b);
+    if (labels.length < maxLen) {
+      labels = [
+        ...labels,
+        for (var i = labels.length; i < maxLen; i++) '${i + 1}',
+      ];
+    }
 
     return Container(
       padding: const EdgeInsets.all(10),

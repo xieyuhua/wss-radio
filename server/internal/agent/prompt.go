@@ -71,12 +71,17 @@ func (r *Runner) enabledTools(role *Role) map[string]bool {
 		case ToolPlan, ToolClarify:
 			// Planning and clarification have no side effects; always available.
 			out[c.Key] = true
-		case ToolTimeNow, ToolCalc, ToolJSON, ToolTextStats, ToolCSV:
-			// Read-only utilities: available to any role that can use tools.
+		case ToolTimeNow, ToolCalc, ToolJSON, ToolTextStats, ToolCSV,
+			ToolEncode, ToolHash, ToolRegex, ToolTimestamp, ToolUUID,
+			ToolSystemInfo:
+			// Read-only local utilities: available to any role that can use tools.
 			out[c.Key] = perm
-		case ToolHTTPGet:
+		case ToolHTTPGet, ToolPortCheck, ToolPing, ToolDNSLookup, ToolHTTPProbe:
 			// Network access is opt-in and needs an explicit permission.
 			out[c.Key] = hasPerm(role, "agent.tools") && hasPerm(role, "sql.read")
+		case ToolProcessList:
+			// Process listing exposes host internals; ops/admin only.
+			out[c.Key] = perm && (role.Key == "ops" || role.Key == "admin")
 		default:
 			out[c.Key] = perm
 		}

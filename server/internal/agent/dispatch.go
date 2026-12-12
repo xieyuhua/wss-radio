@@ -78,6 +78,15 @@ func (r *Runner) execTool(ctx context.Context, name string, args map[string]any)
 		return out, nil, err
 	}
 
+	// Developer / ops tools.
+	switch name {
+	case ToolEncode, ToolHash, ToolRegex, ToolTimestamp, ToolUUID,
+		ToolSystemInfo, ToolPortCheck, ToolPing, ToolDNSLookup,
+		ToolProcessList, ToolHTTPProbe:
+		out, err := runDevOpsTool(ctx, name, args, r.httpAllowHosts)
+		return out, nil, err
+	}
+
 	// MCP tools: mcp_{serverID}_{tool}
 	if strings.HasPrefix(name, "mcp_") {
 		for _, c := range r.mcpClients {

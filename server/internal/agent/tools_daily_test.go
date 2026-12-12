@@ -36,3 +36,16 @@ func TestCalcErrors(t *testing.T) {
 		t.Fatalf("2+3*4=%v err=%v", v, err)
 	}
 }
+
+func TestParseRelated(t *testing.T) {
+	got := parseRelated("```json\n[\"最近7天录音量\",\"按渠道分布\",\"最近7天录音量\",\"异常录音\"]\n```")
+	if len(got) != 3 {
+		t.Fatalf("want 3, got %v", got)
+	}
+	if got[0] != "最近7天录音量" || got[2] != "异常录音" {
+		t.Fatalf("unexpected: %v", got)
+	}
+	if parseRelated("no json here") != nil {
+		t.Fatal("expected nil for invalid input")
+	}
+}

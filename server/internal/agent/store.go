@@ -122,6 +122,19 @@ func (s *Store) seed() error {
 		{Key: ToolTextStats, Enabled: true},
 		{Key: ToolCSV, Enabled: true},
 		{Key: ToolHTTPGet, Enabled: false},
+		// Developer tools.
+		{Key: ToolEncode, Enabled: true},
+		{Key: ToolHash, Enabled: true},
+		{Key: ToolRegex, Enabled: true},
+		{Key: ToolTimestamp, Enabled: true},
+		{Key: ToolUUID, Enabled: true},
+		// Ops tools.
+		{Key: ToolSystemInfo, Enabled: true},
+		{Key: ToolPortCheck, Enabled: false},
+		{Key: ToolPing, Enabled: false},
+		{Key: ToolDNSLookup, Enabled: false},
+		{Key: ToolProcessList, Enabled: false},
+		{Key: ToolHTTPProbe, Enabled: false},
 	}
 	for _, t := range tools {
 		var n int64

@@ -36,7 +36,11 @@ button.primary{background:#2563eb;color:#fff;border:0;border-radius:8px;padding:
 button.primary:hover{background:#1d4ed8}
 button.ghost{background:#eef2ff;color:#4338ca;border:0;border-radius:8px;padding:8px 12px;cursor:pointer;font-size:12px}
 /* ---- Yuanbao-style chat ---- */
-.chat{flex:1;display:flex;flex-direction:column;min-height:0;background:#f6f7fb}
+.chat{flex:1;display:flex;flex-direction:column;min-height:0;background:#f6f7fb;position:relative}
+.jump-latest{display:none;position:absolute;right:18px;bottom:132px;width:38px;height:38px;border-radius:50%;border:1px solid #e8ecf2;background:#fff;color:#2563eb;font-size:19px;cursor:pointer;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(15,23,42,.12);z-index:5}
+.jump-latest:hover{background:#f4f6f9}
+.load-older{text-align:center;padding:10px 0}
+.load-older button{background:none;border:0;color:#2563eb;font-size:12px;cursor:pointer;font-family:inherit}
 .msgs{flex:1;overflow-y:auto;padding:20px 16px;display:flex;flex-direction:column}
 .msgs-inner{width:100%;max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
 .u-row{display:flex;justify-content:flex-end}
@@ -126,6 +130,11 @@ th{background:#f8fafc;color:#475569;font-weight:600}
 .exp-card.sel .t{color:#2563eb;font-weight:600}
 .exp-card .d{font-size:11.5px;color:#64748b;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .exp-card .ck{color:#2563eb;font-size:14px;flex:0 0 auto}
+/* Related follow-up suggestions. */
+.related{margin-top:10px}
+.related .rt{font-size:11.5px;color:#64748b;font-weight:600;margin-bottom:6px}
+.relchip{display:inline-flex;align-items:center;gap:4px;border:1px solid #e8ecf2;background:#f4f6f9;color:#334155;border-radius:16px;padding:7px 11px;font-size:12.5px;cursor:pointer;font-family:inherit;margin:0 8px 8px 0}
+.relchip:hover{border-color:rgba(37,99,235,.35);color:#2563eb}
 .sheet .sess{display:flex;align-items:center;gap:10px;padding:8px 6px;border-radius:10px;cursor:pointer}
 .sheet .sess:hover{background:#f7f8fa}
 .sheet .sess.active{background:rgba(37,99,235,.06)}
@@ -174,7 +183,7 @@ th{background:#f8fafc;color:#475569;font-weight:600}
 .side-close{display:none}
 .drawer-mask{display:none}
 .cmask{position:fixed;inset:0;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
-.cmodal{background:#fff;border-radius:14px;padding:20px;width:100%;max-width:440px;box-shadow:0 24px 60px rgba(0,0,0,.3)}
+.cmodal{background:#fff;border-radius:14px;padding:20px;width:100%;max-width:440px;max-height:82vh;overflow-y:auto;box-shadow:0 24px 60px rgba(0,0,0,.3)}
 .cmtitle{font-size:15px;font-weight:700;margin-bottom:8px}
 .cmq{font-size:14px;color:#334155;margin-bottom:14px;line-height:1.5}
 .cmodal .opt{display:flex;align-items:center;gap:8px;padding:9px 10px;border:1px solid #e5e7eb;border-radius:9px;margin-bottom:8px;cursor:pointer;font-size:13px}
@@ -210,7 +219,8 @@ th{background:#f8fafc;color:#475569;font-weight:600}
 <script>
 var S = { token: localStorage.getItem('agent_token') || '', user: null, role: null,
   sessions: [], sessionId: 0, msgs: [], streaming: false, clarify: null, view: 'chat', hot: [], roleKey: '',
-  models: [], profileId: 0 };
+  models: [], profileId: 0,
+  historyHasMore: false, historyBeforeId: 0, historyLoading: false };
 var ICON = {
   mic:'<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><line x1="12" y1="19" x2="12" y2="22"/></svg>',
   plus:'<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
@@ -637,28 +647,56 @@ function switchView(v){
 }
 
 /* ---------------- chat ---------------- */
-function newChat(){ S.sessionId = 0; S.msgs = []; S.clarify = null; switchView('chat'); refreshSheets(); }
+function newChat(){
+  S.sessionId = 0; S.msgs = []; S.clarify = null;
+  S.historyHasMore = false; S.historyBeforeId = 0; S.historyLoading = false;
+  switchView('chat'); refreshSheets();
+}
+
+function mapServerMsg(m){
+  var att = null, plan = null, stats = null;
+  try { if (m.attachments) att = JSON.parse(m.attachments); } catch(e){}
+  try { if (m.plan) plan = JSON.parse(m.plan); } catch(e){}
+  try { if (m.stats) stats = JSON.parse(m.stats); } catch(e){}
+  return { role:m.role, content:m.content||'', reasoning:m.reasoning||'',
+    attachments: att, plan: plan, stats: stats,
+    tools: (stats && stats.tools) ? stats.tools : [] };
+}
 
 function openSession(id){
-  api('/sessions/'+id).then(function(data){
+  S.historyHasMore = false; S.historyBeforeId = 0; S.historyLoading = false;
+  api('/sessions/'+id+'?limit=30').then(function(data){
     S.sessionId = id;
-    S.msgs = data.messages.filter(function(m){ return m.role !== 'tool'; }).map(function(m){
-      var att = null, plan = null, stats = null;
-      try { if (m.attachments) att = JSON.parse(m.attachments); } catch(e){}
-      try { if (m.plan) plan = JSON.parse(m.plan); } catch(e){}
-      try { if (m.stats) stats = JSON.parse(m.stats); } catch(e){}
-      return { role:m.role, content:m.content||'', reasoning:m.reasoning||'',
-        attachments: att, plan: plan, stats: stats,
-        tools: (stats && stats.tools) ? stats.tools : [] };
-    });
+    S.msgs = (data.messages||[]).filter(function(m){ return m.role !== 'tool'; }).map(mapServerMsg);
+    S.historyHasMore = data.has_more === true;
+    S.historyBeforeId = data.next_before_id || 0;
     S.clarify = null; switchView('chat'); refreshSheets();
+    var el = $('#msgs'); if (el) el.scrollTop = el.scrollHeight;
   }).catch(function(e){ alert(e.message); });
+}
+
+// loadOlderMessages prepends the previous page and keeps the viewport stable.
+function loadOlderMessages(){
+  if (!S.historyHasMore || S.historyLoading || !S.historyBeforeId) return;
+  S.historyLoading = true; renderMsgs();
+  api('/sessions/'+S.sessionId+'?limit=30&before_id='+S.historyBeforeId).then(function(data){
+    var older = (data.messages||[]).filter(function(m){ return m.role !== 'tool'; }).map(mapServerMsg);
+    S.historyHasMore = data.has_more === true;
+    S.historyBeforeId = data.next_before_id || 0;
+    S.msgs = older.concat(S.msgs);
+    S.historyLoading = false;
+    var el = $('#msgs');
+    var beforeH = el ? el.scrollHeight : 0;
+    renderMsgs();
+    if (el) el.scrollTop = el.scrollHeight - beforeH + (el.scrollTop||0);
+  }).catch(function(e){ S.historyLoading = false; alert('加载历史失败: '+e.message); });
 }
 
 function renderChat(){
   $('#view').innerHTML =
     '<div class="chat">' +
       '<div class="msgs" id="msgs"></div>' +
+      '<button class="jump-latest" id="jumpLatest" title="回到最新">↓</button>' +
       '<div class="composer"><div class="composer-wrap">' +
         '<div class="shortcuts" id="shortcuts"></div>' +
         '<div class="composer-panel">' +
@@ -676,10 +714,24 @@ function renderChat(){
   $('#send').onclick = send;
   $('#micBtn').onclick = toggleVoice;
   $('#plusBtn').onclick = openSheet;
+  $('#jumpLatest').onclick = function(){
+    var el = $('#msgs'); if (!el) return;
+    el.scrollTo({top: el.scrollHeight, behavior:'smooth'});
+  };
   var inp = $('#input');
   inp.addEventListener('input', autoGrow);
   inp.addEventListener('keydown', function(e){
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+  });
+  // Show the jump button when scrolled up; pull older pages near the top.
+  var box = $('#msgs');
+  box.addEventListener('scroll', function(){
+    var dist = box.scrollHeight - box.scrollTop - box.clientHeight;
+    var btn = $('#jumpLatest');
+    if (btn) btn.style.display = dist > 240 ? 'flex' : 'none';
+    if (box.scrollTop < 60 && S.historyHasMore && !S.historyLoading) {
+      loadOlderMessages();
+    }
   });
 }
 
@@ -703,11 +755,17 @@ function renderShortcuts(){
 function renderMsgs(){
   var el = $('#msgs'); if (!el) return;
   if (!S.msgs.length && !S.clarify){ el.innerHTML = emptyHtml(); bindEmpty(); return; }
-  var inner = S.msgs.map(function(m,i){ return bubbleHtml(m, i); }).join('');
+  var inner = '';
+  if (S.historyHasMore || S.historyLoading) {
+    inner += '<div class="load-older"><button id="loadOlder">' +
+      (S.historyLoading ? '加载中…' : '加载更早的消息') + '</button></div>';
+  }
+  inner += S.msgs.map(function(m,i){ return bubbleHtml(m, i); }).join('');
   if (S.clarify) inner += clarifyHtml();
   el.innerHTML = '<div class="msgs-inner">'+inner+'</div>';
   el.scrollTop = el.scrollHeight;
   if (S.clarify) bindClarify();
+  var lo = $('#loadOlder'); if (lo) lo.onclick = loadOlderMessages;
 }
 
 var CAPS = [
@@ -817,6 +875,7 @@ function bubbleHtml(m, idx){
     return '<div class="u-row"><div class="u-bubble">'+esc(m.content)+'</div></div>';
   }
   var html = '<div class="a-card">';
+  // Related follow-up questions render at the end of the card.
   if (m.plan) html += planHtml(m.plan);
   if (m.reasoning) {
     var open = (idx === S.msgs.length-1) ? ' open' : '';
@@ -833,6 +892,12 @@ function bubbleHtml(m, idx){
         '<div class="tprev">'+esc(t.preview||'')+'</div></div>';
     }).join('');
     html += '<details class="tools"><summary>工具调用 '+m.tools.length+' 次 · 共 '+totalMs+'ms</summary>'+items+'</details>';
+  }
+  if (m.related && m.related.length) {
+    html += '<div class="related"><div class="rt">✦ 猜你想问</div><div class="chips">' +
+      m.related.map(function(q){
+        return '<button class="relchip" data-rel="'+esc(q)+'">'+esc(q)+' ↗</button>';
+      }).join('') + '</div></div>';
   }
   if (m.stats) {
     var s = m.stats;
@@ -1160,6 +1225,7 @@ function handleEvent(ev, assistant){
   else if (ev.type === 'text') assistant.content += (ev.data||'');
   else if (ev.type === 'plan') { assistant.plan = ev.data; }
   else if (ev.type === 'stats') { assistant.stats = ev.data; if (ev.data && ev.data.tools) assistant.tools = ev.data.tools; }
+  else if (ev.type === 'related') { assistant.related = ev.data || []; }
   else if (ev.type === 'tool_start') assistant.tools.push({name:ev.data.name, preview:'调用中…'});
   else if (ev.type === 'tool_result') {
     var r = ev.data.result || ''; var preview = r.length>120 ? r.slice(0,120)+'…' : r;
@@ -1171,6 +1237,12 @@ function handleEvent(ev, assistant){
 document.addEventListener('click', function(e){
   var b = e.target.closest ? e.target.closest('[data-export]') : null;
   if (b) exportCSV(+b.getAttribute('data-export'));
+  var rel = e.target.closest ? e.target.closest('[data-rel]') : null;
+  if (rel && !S.streaming) {
+    var q = rel.getAttribute('data-rel');
+    var inp = $('#input');
+    if (inp) { inp.value = q; send(); }
+  }
 });
 
 function exportCSV(idx){

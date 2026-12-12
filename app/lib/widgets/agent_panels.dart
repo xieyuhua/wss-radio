@@ -98,22 +98,30 @@ class _InlinePlanPanelState extends State<InlinePlanPanel> {
       }
     }
 
+    // The panel can carry many steps and option chips; cap its height and
+    // scroll the body so the confirm button is always reachable (it used to
+    // be pushed off-screen, leaving no way to approve the plan).
+    final maxH = MediaQuery.sizeOf(context).height * 0.46;
+
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+      constraints: BoxConstraints(maxHeight: maxH),
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
       decoration: const BoxDecoration(
         color: Color(0xFFEFF6FF),
         border: Border(top: BorderSide(color: Color(0xFFBFDBFE))),
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(Icons.account_tree_outlined, size: 16, color: Color(0xFF1D4ED8)),
+              const Icon(Icons.account_tree_outlined,
+                  size: 16, color: Color(0xFF1D4ED8)),
               const SizedBox(width: 6),
               const Expanded(
-                child: Text('\u6267\u884c\u8ba1\u5212',
+                child: Text('执行计划',
                     style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.bold,
@@ -125,7 +133,7 @@ class _InlinePlanPanelState extends State<InlinePlanPanel> {
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     visualDensity: VisualDensity.compact),
                 onPressed: () => setState(() => _expanded = !_expanded),
-                child: Text(_expanded ? '\u6536\u8d77' : '\u5c55\u5f00',
+                child: Text(_expanded ? '收起' : '展开',
                     style: const TextStyle(fontSize: 12)),
               ),
               TextButton(
@@ -134,39 +142,55 @@ class _InlinePlanPanelState extends State<InlinePlanPanel> {
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     visualDensity: VisualDensity.compact),
                 onPressed: widget.onCancel,
-                child: const Text('\u53d6\u6d88', style: TextStyle(fontSize: 12)),
+                child: const Text('取消', style: TextStyle(fontSize: 12)),
               ),
             ],
           ),
           if (_expanded) ...[
-            if ((pl['summary'] as String?)?.isNotEmpty == true)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Text(pl['summary'] as String,
-                    style: const TextStyle(fontSize: 12.5, color: Color(0xFF334155))),
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if ((pl['summary'] as String?)?.isNotEmpty == true)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Text(pl['summary'] as String,
+                            style: const TextStyle(
+                                fontSize: 12.5, color: Color(0xFF334155))),
+                      ),
+                    ...steps.asMap().entries.map((e) {
+                      final st = (e.value as Map).cast<String, dynamic>();
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 2),
+                        child: Text('${e.key + 1}. ${st['step']}',
+                            style: const TextStyle(
+                                fontSize: 12.5, color: Color(0xFF374151))),
+                      );
+                    }),
+                    if (needs) ...[
+                      const SizedBox(height: 8),
+                      Text((pl['question'] as String?) ?? '请补充条件',
+                          style: const TextStyle(
+                              fontSize: 12.5, color: Color(0xFF92400E))),
+                      const SizedBox(height: 6),
+                      input,
+                    ],
+                    const SizedBox(height: 4),
+                  ],
+                ),
               ),
-            ...steps.asMap().entries.map((e) {
-              final st = (e.value as Map).cast<String, dynamic>();
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 2),
-                child: Text('${e.key + 1}. ${st['step']}',
-                    style: const TextStyle(fontSize: 12.5, color: Color(0xFF374151))),
-              );
-            }),
-            if (needs) ...[
-              const SizedBox(height: 8),
-              Text((pl['question'] as String?) ?? '\u8bf7\u8865\u5145\u6761\u4ef6',
-                  style: const TextStyle(fontSize: 12.5, color: Color(0xFF92400E))),
-              const SizedBox(height: 6),
-              input,
-            ],
-            const SizedBox(height: 10),
+            ),
+            // Pinned action row, always visible regardless of content height.
+            const SizedBox(height: 8),
             SizedBox(
               width: double.infinity,
               child: FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: primary),
+                style: FilledButton.styleFrom(
+                    backgroundColor: primary,
+                    minimumSize: const Size(0, 40)),
                 onPressed: () => widget.onApprove(_extra()),
-                child: Text(needs ? '\u786e\u8ba4\u5e76\u6267\u884c' : '\u5f00\u59cb\u6267\u884c'),
+                child: Text(needs ? '确认并执行' : '开始执行'),
               ),
             ),
           ],
@@ -290,14 +314,17 @@ class _InlineClarifyPanelState extends State<InlineClarifyPanel> {
     }
 
     final showConfirmBtn = type == 'text';
+    final maxH = MediaQuery.sizeOf(context).height * 0.4;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+      constraints: BoxConstraints(maxHeight: maxH),
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
       decoration: const BoxDecoration(
         color: Color(0xFFFFFBEB),
         border: Border(top: BorderSide(color: Color(0xFFFDE68A))),
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
@@ -305,7 +332,7 @@ class _InlineClarifyPanelState extends State<InlineClarifyPanel> {
               const Icon(Icons.help_outline, size: 16, color: Color(0xFF92400E)),
               const SizedBox(width: 6),
               Expanded(
-                child: Text('\u9700\u8981\u786e\u8ba4\uff1a$q',
+                child: Text('需要确认：$q',
                     style: const TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -317,19 +344,20 @@ class _InlineClarifyPanelState extends State<InlineClarifyPanel> {
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     visualDensity: VisualDensity.compact),
                 onPressed: widget.onCancel,
-                child: const Text('\u53d6\u6d88', style: TextStyle(fontSize: 12)),
+                child: const Text('取消', style: TextStyle(fontSize: 12)),
               ),
             ],
           ),
-          const SizedBox(height: 6),
-          input,
+          const SizedBox(height: 4),
+          Flexible(child: SingleChildScrollView(child: input)),
           if (showConfirmBtn) ...[
             const SizedBox(height: 8),
             SizedBox(
               width: double.infinity,
               child: FilledButton(
+                style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
                 onPressed: () => widget.onSubmit(_collect()),
-                child: const Text('\u786e\u8ba4'),
+                child: const Text('确认'),
               ),
             ),
           ],

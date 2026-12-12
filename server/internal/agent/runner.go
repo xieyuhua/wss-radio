@@ -54,6 +54,7 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(Event) error
 	// Tool specs: enabled built-ins + role-permitted MCP tools.
 	specs := builtinToolSpecs(r.tools)
 	specs = append(specs, dailyToolSpecs(r.tools)...)
+	specs = append(specs, devOpsToolSpecs(r.tools)...)
 	for _, c := range r.mcpClients {
 		specs = append(specs, c.ToolSpecs()...)
 	}
@@ -304,6 +305,15 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(Event) error
 	}
 
 	_ = r.emit(Event{Type: "stats", Data: stats})
+
+	// Related follow-up questions (Yuanbao-style suggestion chips). Only for a
+	// completed answer; failures are silent and never block the turn.
+	if status == "done" && strings.TrimSpace(answer) != "" && pendingPlan == nil {
+		if related := r.relatedQuestions(ctx, req.UserInput, answer); len(related) > 0 {
+			_ = r.emit(Event{Type: "related", Data: related})
+		}
+	}
+
 	_ = r.emit(Event{Type: "done", Data: map[string]any{
 		"message_id": msg.ID, "status": status,
 	}})

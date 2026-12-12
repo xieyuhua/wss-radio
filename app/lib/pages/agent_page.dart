@@ -43,6 +43,12 @@ class _AgentPageState extends State<AgentPage> {
   bool _streaming = false;
   // True while a history session's messages are loading.
   bool _openingSession = false;
+  // History paging: newest page first, older pages loaded on scroll-up.
+  bool _historyHasMore = false;
+  bool _loadingOlder = false;
+  int _historyBeforeId = 0;
+  // Floating "jump to latest" button visibility.
+  bool _showJumpLatest = false;
   Map<String, dynamic>? _clarify;
   Map<String, dynamic>? _pendingPlan;
   final _scaffoldKey = GlobalKey<ScaffoldState>();
@@ -127,52 +133,121 @@ class _AgentPageState extends State<AgentPage> {
       _pendingFiles.clear();
       _input.clear();
       _openingSession = false;
+      _historyHasMore = false;
+      _historyBeforeId = 0;
+      _loadingOlder = false;
+      _showJumpLatest = false;
     });
     _inputFocus.requestFocus();
   }
 
+  /// Converts one server message row into a UI [Msg].
+  static Msg _msgFromRow(Map<String, dynamic> m) {
+    final msg = Msg(
+      role: m['role'] as String,
+      content: m['content'] as String? ?? '',
+      reasoning: m['reasoning'] as String? ?? '',
+    );
+    final att = m['attachments'] as String?;
+    if (att != null && att.isNotEmpty) {
+      try {
+        final list = jsonDecode(att) as List;
+        // User turns store uploaded file descriptors; other turns store
+        // tables/charts/sources. File chips render only for the former.
+        msg.attachments = list.cast<Map<String, dynamic>>();
+      } catch (_) {}
+    }
+    final plan = m['plan'] as String?;
+    if (plan != null && plan.isNotEmpty) {
+      try {
+        msg.plan = (jsonDecode(plan) as Map).cast<String, dynamic>();
+      } catch (_) {}
+    }
+    final stats = m['stats'] as String?;
+    if (stats != null && stats.isNotEmpty) {
+      try {
+        msg.stats = (jsonDecode(stats) as Map).cast<String, dynamic>();
+        final tools = msg.stats!['tools'];
+        if (tools is List) {
+          msg.tools.addAll(tools.map((e) => (e as Map).cast<String, dynamic>()));
+        }
+      } catch (_) {}
+    }
+    return msg;
+  }
+
+  /// Loads the newest page of a history session, then scrolls to the bottom.
   Future<void> _openSession(int id) async {
     setState(() => _openingSession = true);
     try {
-      final msgs = await _svc.messages(id);
+      final page = await _svc.messages(id);
       if (!mounted) return;
       setState(() {
         _openingSession = false;
         _sessionId = id;
+        _historyHasMore = page.hasMore;
+        _historyBeforeId = page.nextBeforeId;
+        _loadingOlder = false;
+        _clarify = null;
+        _pendingPlan = null;
         _msgs
           ..clear()
-          ..addAll(msgs.where((m) => m['role'] != 'tool').map((m) {
-            final msg = Msg(
-              role: m['role'] as String,
-              content: m['content'] as String? ?? '',
-              reasoning: m['reasoning'] as String? ?? '',
-            );
-            final att = m['attachments'] as String?;
-            if (att != null && att.isNotEmpty) {
-              msg.attachments =
-                  (jsonDecode(att) as List).cast<Map<String, dynamic>>();
-            }
-            final plan = m['plan'] as String?;
-            if (plan != null && plan.isNotEmpty) {
-              msg.plan = (jsonDecode(plan) as Map).cast<String, dynamic>();
-            }
-            final stats = m['stats'] as String?;
-            if (stats != null && stats.isNotEmpty) {
-              msg.stats = (jsonDecode(stats) as Map).cast<String, dynamic>();
-              final tools = msg.stats!['tools'];
-              if (tools is List) {
-                msg.tools.addAll(
-                    tools.map((e) => (e as Map).cast<String, dynamic>()));
-              }
-            }
-            return msg;
-          }));
-        _clarify = null;
+          ..addAll(page.messages
+              .where((m) => m['role'] != 'tool')
+              .map(_msgFromRow));
       });
+      _jumpToLatest();
     } catch (e) {
       if (mounted) setState(() => _openingSession = false);
       _snack(e.toString());
     }
+  }
+
+  /// Loads the previous page and prepends it, keeping the scroll position on
+  /// the message the user was reading.
+  Future<void> _loadOlder() async {
+    if (_loadingOlder || !_historyHasMore || _historyBeforeId == 0) return;
+    setState(() => _loadingOlder = true);
+    final beforePixels = _scroll.hasClients ? _scroll.position.pixels : 0.0;
+    final beforeMax =
+        _scroll.hasClients ? _scroll.position.maxScrollExtent : 0.0;
+    try {
+      final page = await _svc.messages(_sessionId,
+          beforeId: _historyBeforeId);
+      if (!mounted) return;
+      final older = page.messages
+          .where((m) => m['role'] != 'tool')
+          .map(_msgFromRow)
+          .toList();
+      setState(() {
+        _historyHasMore = page.hasMore;
+        _historyBeforeId = page.nextBeforeId;
+        _msgs.insertAll(0, older);
+      });
+      // Preserve the viewport: content grew above, so shift by the delta.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!_scroll.hasClients) return;
+        final delta = _scroll.position.maxScrollExtent - beforeMax;
+        _scroll.jumpTo(beforePixels + delta);
+      });
+    } catch (e) {
+      _snack('加载历史失败: $e');
+    } finally {
+      if (mounted) setState(() => _loadingOlder = false);
+    }
+  }
+
+  /// Jumps to the newest message and hides the floating button.
+  void _jumpToLatest() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scroll.hasClients) return;
+      _scroll.animateTo(
+        _scroll.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+      if (mounted) setState(() => _showJumpLatest = false);
+    });
   }
 
   // ---- realtime voice dictation ----
@@ -368,6 +443,11 @@ class _AgentPageState extends State<AgentPage> {
             }
           case 'clarify':
             pendingClarify = (ev.data as Map).cast<String, dynamic>();
+          case 'related':
+            final list = ev.data;
+            if (list is List) {
+              assistant.related = list.map((e) => '$e').toList();
+            }
           case 'error':
             assistant.content += ' [错误] ${ev.data}';
         }
@@ -426,6 +506,22 @@ class _AgentPageState extends State<AgentPage> {
             duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
       }
     });
+  }
+
+  /// Tracks how far the user is from the newest message: shows the floating
+  /// jump-to-latest button when scrolled up, and pulls the previous page when
+  /// they reach the top of a paginated history session.
+  bool _onScroll(ScrollNotification n) {
+    if (n.metrics.axis != Axis.vertical) return false;
+    final distanceToBottom = n.metrics.maxScrollExtent - n.metrics.pixels;
+    final shouldShow = distanceToBottom > 240;
+    if (shouldShow != _showJumpLatest) {
+      setState(() => _showJumpLatest = shouldShow);
+    }
+    if (n.metrics.pixels < 60 && _historyHasMore && !_loadingOlder) {
+      _loadOlder();
+    }
+    return false;
   }
 
   void _snack(String msg) {
@@ -705,15 +801,76 @@ class _AgentPageState extends State<AgentPage> {
       );
     }
 
+    // Current model profile label for the inline dropdown.
+    String modelLabel() {
+      if (_models.isEmpty) return '模型';
+      for (final m in _models) {
+        if ((m['id'] as num).toInt() == _profileId) {
+          return '${m['name'] ?? '模型'}';
+        }
+      }
+      return '${_models.first['name'] ?? '模型'}';
+    }
+
     return SizedBox(
       height: 38,
       child: ListView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 12),
         children: [
-          // First pill selects the expert persona and model.
+          // First pill selects the expert persona.
           item(Icons.auto_awesome, role?.name ?? '对话', true,
               _showComposerSheet, chevron: true),
+          const SizedBox(width: 8),
+          // Inline model dropdown so the model can be switched without a sheet.
+          if (_models.isNotEmpty)
+            PopupMenuButton<int>(
+              tooltip: '切换模型',
+              onSelected: (id) => setState(() => _profileId = id),
+              itemBuilder: (_) => _models
+                  .map((m) => PopupMenuItem<int>(
+                        value: (m['id'] as num).toInt(),
+                        child: Row(
+                          children: [
+                            if ((m['id'] as num).toInt() == _profileId)
+                              Icon(Icons.check,
+                                  size: 16, color: primary)
+                            else
+                              const SizedBox(width: 16),
+                            const SizedBox(width: 8),
+                            Text('${m['name']}',
+                                style: const TextStyle(fontSize: 13)),
+                          ],
+                        ),
+                      ))
+                  .toList(),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF4F6F9),
+                  borderRadius: BorderRadius.circular(19),
+                  border: Border.all(color: const Color(0xFFE8ECF2)),
+                ),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.memory,
+                      size: 16, color: Color(0xFF64748B)),
+                  const SizedBox(width: 5),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 110),
+                    child: Text(modelLabel(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500,
+                            color: Color(0xFF475569))),
+                  ),
+                  const Icon(Icons.keyboard_arrow_down,
+                      size: 16, color: Color(0xFF94A3B8)),
+                ]),
+              ),
+            ),
           const SizedBox(width: 8),
           // Recording and skills stay as secondary quick entries.
           item(Icons.mic_none_outlined, '录音笔', false, _openRecorder),
@@ -761,22 +918,85 @@ class _AgentPageState extends State<AgentPage> {
       body: Column(
         children: [
           Expanded(
-            child: _openingSession
-                ? const Center(child: CircularProgressIndicator())
-                : _msgs.isEmpty
-                    ? EmptyView(
-                        hot: _hot,
-                        roleName: agentRoleName(_roleKey),
-                        onPick: (q) {
-                          _input.text = q;
-                          _send();
-                        })
-                    : ListView.builder(
-                        controller: _scroll,
-                        padding: const EdgeInsets.all(14),
-                        itemCount: _msgs.length,
-                        itemBuilder: (context, i) => Bubble(msg: _msgs[i]),
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: _openingSession
+                      ? const Center(child: CircularProgressIndicator())
+                      : _msgs.isEmpty
+                          ? EmptyView(
+                              hot: _hot,
+                              roleName: agentRoleName(_roleKey),
+                              onPick: (q) {
+                                _input.text = q;
+                                _send();
+                              })
+                          : NotificationListener<ScrollNotification>(
+                              onNotification: _onScroll,
+                              child: ListView.builder(
+                                controller: _scroll,
+                                padding: const EdgeInsets.all(14),
+                                // One leading row for the "load older" row.
+                                itemCount:
+                                    _msgs.length + (_historyHasMore ? 1 : 0),
+                                itemBuilder: (context, i) {
+                                  final idx = _historyHasMore ? i - 1 : i;
+                                  if (_historyHasMore && i == 0) {
+                                    return Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          vertical: 10),
+                                      child: Center(
+                                        child: _loadingOlder
+                                            ? const SizedBox(
+                                                width: 18,
+                                                height: 18,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                        strokeWidth: 2))
+                                            : TextButton(
+                                                onPressed: _loadOlder,
+                                                child: const Text(
+                                                    '加载更早的消息',
+                                                    style: TextStyle(
+                                                        fontSize: 12)),
+                                              ),
+                                      ),
+                                    );
+                                  }
+                                  return Bubble(
+                                    msg: _msgs[idx],
+                                    onRelatedTap: (q) {
+                                      _input.text = q;
+                                      _send();
+                                    },
+                                  );
+                                },
+                              ),
+                            ),
+                ),
+                // Floating jump-to-latest button (Yuanbao has the same affordance).
+                if (_showJumpLatest && !_openingSession)
+                  Positioned(
+                    right: 16,
+                    bottom: 12,
+                    child: Material(
+                      color: Colors.white,
+                      elevation: 3,
+                      shape: const CircleBorder(),
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: _jumpToLatest,
+                        child: const SizedBox(
+                          width: 38,
+                          height: 38,
+                          child: Icon(Icons.keyboard_arrow_down,
+                              size: 22, color: Color(0xFF2563EB)),
+                        ),
                       ),
+                    ),
+                  ),
+              ],
+            ),
           ),
           // Inline confirmation panels stack above the input, full width.
           if (_pendingPlan != null)
