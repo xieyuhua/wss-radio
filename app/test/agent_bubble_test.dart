@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wss_radio/widgets/agent_message.dart';
 
-Future<void> _pump(WidgetTester tester, Msg m) async {
+Future<void> _pump(WidgetTester tester, Msg m, {bool live = false}) async {
   await tester.pumpWidget(MaterialApp(
     home: Scaffold(
-      body: ListView(children: [Bubble(msg: m)]),
+      body: ListView(children: [Bubble(msg: m, live: live)]),
     ),
   ));
   await tester.pump();
@@ -65,5 +65,30 @@ void main() {
     ];
     await _pump(tester, m);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('live reasoning auto-expands, collapsed after finish',
+      (tester) async {
+    final m = Msg(
+        role: 'assistant', content: '答', reasoning: '这是模型的思考内容');
+    await _pump(tester, m, live: true);
+    expect(find.text('正在思考…'), findsOneWidget);
+    expect(find.text('这是模型的思考内容'), findsOneWidget);
+
+    await _pump(tester, m, live: false);
+    expect(find.text('思考过程'), findsOneWidget);
+    expect(find.text('这是模型的思考内容'), findsNothing);
+  });
+
+  testWidgets('tool panel shows timeline entries when live', (tester) async {
+    final m = Msg(role: 'assistant', content: '答');
+    m.tools.addAll([
+      {'name': 'kb_query', 'preview': '命中 3 条', 'elapsed_ms': 120},
+      {'name': 'chart', 'preview': '已生成图表。', 'elapsed_ms': 8},
+    ]);
+    await _pump(tester, m, live: true);
+    expect(find.text('kb_query'), findsOneWidget);
+    expect(find.text('chart'), findsOneWidget);
+    expect(find.text('120ms'), findsOneWidget);
   });
 }

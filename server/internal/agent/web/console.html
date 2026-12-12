@@ -60,20 +60,38 @@ button.ghost{background:#eef2ff;color:#4338ca;border:0;border-radius:8px;padding
 .md hr{border:0;border-top:1px solid #e5e7eb;margin:10px 0}
 .md a{color:#2563eb}
 .md table{font-size:12px}
-.think{margin-bottom:8px;font-size:12px;color:#475569}
-.think summary{cursor:pointer;list-style:none;display:inline-flex;align-items:center;gap:5px;color:#64748b;padding:3px 9px;background:#f6f7fb;border-radius:999px}
+/* Thinking block: violet accent, live pulse while streaming. */
+.think{margin-bottom:10px;font-size:12px;background:#faf7ff;border:1px solid #ede4fb;border-radius:12px;overflow:hidden}
+.think summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:7px;color:#7c3aed;padding:9px 12px;font-weight:600}
 .think summary::-webkit-details-marker{display:none}
-.think .body{padding:8px 4px 2px;white-space:pre-wrap;color:#64748b}
+.think summary .cnt{font-weight:400;font-size:10.5px;color:#a78bfa;margin-left:2px}
+.think summary .chev{margin-left:auto;color:#a78bfa;transition:transform .15s}
+.think[open] summary .chev{transform:rotate(180deg)}
+.think .body{margin:0 8px 8px;padding:10px;white-space:pre-wrap;color:#4b5563;line-height:1.6;background:#fff;border:1px solid #f1eafb;border-radius:9px;max-height:260px;overflow:auto}
+.think.live .dot{width:9px;height:9px;border-radius:50%;background:#7c3aed;animation:pulse 1s infinite alternate}
+@keyframes pulse{from{opacity:.25}to{opacity:1}}
 .planbox{margin-bottom:10px;border:1px solid #bfdbfe;background:#eff6ff;border-radius:12px;padding:12px;font-size:13px}
 .planbox .ptitle{font-weight:700;color:#1d4ed8;margin-bottom:6px}
 .planbox .psum{color:#334155;margin-bottom:8px}
 .planbox .pstep{padding:4px 0;color:#374151}
 .planbox .pneed{margin-top:8px;padding:8px 10px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;color:#92400e}
-.tools{margin-top:8px;border:1px solid #eef2f7;border-radius:10px;background:#fafbfc;font-size:12px}
-.tools summary{cursor:pointer;padding:7px 11px;color:#6b7280}
-.toolitem{padding:7px 11px;border-top:1px solid #eef2f7}
-.toolitem .tname{color:#334155;font-weight:600;display:flex;justify-content:space-between;gap:10px}
-.toolitem .tprev{color:#64748b;white-space:pre-wrap;word-break:break-all;margin-top:2px}
+/* Tool runs: cyan accent with a timeline of calls. */
+.tools{margin-top:10px;border:1px solid #d3eef6;border-radius:12px;background:#f0fafd;font-size:12px;overflow:hidden}
+.tools summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:7px;padding:9px 12px;color:#0891b2;font-weight:600}
+.tools summary::-webkit-details-marker{display:none}
+.tools summary .chev{margin-left:auto;color:#67c7dd;transition:transform .15s}
+.tools[open] summary .chev{transform:rotate(180deg)}
+.tools summary .spin{width:12px;height:12px;border:2px solid #b6e6f2;border-top-color:#0891b2;border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.toolitem{display:flex;gap:8px;padding:0 10px 8px}
+.toolitem .rail{display:flex;flex-direction:column;align-items:center;width:14px;padding-top:8px}
+.toolitem .rail .d{width:8px;height:8px;border-radius:50%;background:#22c55e;flex:0 0 auto}
+.toolitem .rail .d.run{background:#0891b2}.toolitem .rail .d.err{background:#ef4444}
+.toolitem .rail .line{width:1.5px;flex:1;background:#d3eef6;margin-top:2px}
+.toolitem .card{flex:1;background:#fff;border:1px solid #e3f2f8;border-radius:8px;padding:8px;margin-bottom:2px}
+.toolitem .tname{color:#0f172a;font-weight:600;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.toolitem .tname .ms{font-size:10px;color:#0891b2;background:#e0f2fe;border-radius:5px;padding:1px 5px;font-weight:400}
+.toolitem .tprev{color:#64748b;white-space:pre-wrap;word-break:break-all;margin-top:4px;font-size:11px;line-height:1.45}
 .stats{margin-top:8px;font-size:11px;color:#94a3b8}
 table{border-collapse:collapse;width:100%;font-size:12px;margin-top:8px}
 th,td{border:1px solid #eef2f7;padding:6px 8px;text-align:left;white-space:nowrap}
@@ -927,21 +945,34 @@ function bubbleHtml(m, idx){
   var html = '<div class="a-card">';
   // Related follow-up questions render at the end of the card.
   if (m.plan) html += planHtml(m.plan);
+  var live = S.streaming && idx === S.msgs.length-1;
   if (m.reasoning) {
-    var open = (idx === S.msgs.length-1) ? ' open' : '';
-    html += '<details class="think"'+open+'><summary>思考过程 ▾</summary><div class="body">'+esc(m.reasoning)+'</div></details>';
+    var open = (live || idx === S.msgs.length-1) ? ' open' : '';
+    html += '<details class="think'+(live?' live':'')+'"'+open+'>' +
+      '<summary>'+(live?'<span class="dot"></span>正在思考…':'💡 思考过程') +
+      '<span class="cnt">'+m.reasoning.length+' 字</span><span class="chev">▾</span></summary>' +
+      '<div class="body">'+esc(m.reasoning)+'</div></details>';
   }
   if (m.content) html += '<div class="md">'+renderMd(m.content)+'</div>';
   if (m.attachments) html += renderAttachments(m.attachments, idx);
-  // Tools are collapsed by default; footer shows total time + tokens.
+  // Tool timeline: expanded while running, collapsible afterwards.
   if (m.tools && m.tools.length) {
     var totalMs = m.tools.reduce(function(a,t){ return a + (t.elapsed_ms||0); }, 0);
-    var items = m.tools.map(function(t){
-      var ms = (t.elapsed_ms!=null ? ' · '+t.elapsed_ms+'ms' : '');
-      return '<div class="toolitem"><div class="tname">🔧 '+esc(t.name)+'<span class="muted">'+ms+'</span></div>' +
-        '<div class="tprev">'+esc(t.preview||'')+'</div></div>';
+    var running = m.tools.some(function(t){ return t.preview === '调用中…'; });
+    var items = m.tools.map(function(t, i){
+      var isRun = t.preview === '调用中…';
+      var dotCls = isRun ? 'run' : (t.error ? 'err' : '');
+      var ms = (t.elapsed_ms!=null && !isRun) ? '<span class="ms">'+t.elapsed_ms+'ms</span>' : '';
+      var line = (i < m.tools.length-1) ? '<div class="line"></div>' : '';
+      return '<div class="toolitem"><div class="rail"><div class="d '+dotCls+'"></div>'+line+'</div>' +
+        '<div class="card"><div class="tname"><span>🔧 '+esc(t.name)+'</span>'+ms+'</div>' +
+        (!isRun ? '<div class="tprev">'+esc(t.preview||'')+'</div>' : '') + '</div></div>';
     }).join('');
-    html += '<details class="tools"><summary>工具调用 '+m.tools.length+' 次 · 共 '+totalMs+'ms</summary>'+items+'</details>';
+    var open2 = (live || running) ? ' open' : '';
+    html += '<details class="tools"'+open2+'><summary>' +
+      (running?'<span class="spin"></span>正在调用工具':'🔧 工具调用') + ' '+m.tools.length+' 次' +
+      (totalMs>0?' · 共 '+totalMs+'ms':'') +
+      '<span class="chev">▾</span></summary>'+items+'</details>';
   }
   if (m.related && m.related.length) {
     html += '<div class="related"><div class="rt">✦ 猜你想问</div><div class="chips">' +

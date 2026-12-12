@@ -1055,6 +1055,12 @@ class _AgentPageState extends State<AgentPage> {
                                   }
                                   return Bubble(
                                     msg: _msgs[idx],
+                                    // The last assistant message is the one
+                                    // currently streaming: keep its thinking
+                                    // and tool panels expanded live.
+                                    live: _streaming &&
+                                        idx == _msgs.length - 1 &&
+                                        _msgs[idx].role == 'assistant',
                                     onRelatedTap: (q) {
                                       _input.text = q;
                                       _send();
