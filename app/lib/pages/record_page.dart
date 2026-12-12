@@ -17,6 +17,7 @@ class RecordPage extends StatefulWidget {
 class _RecordPageState extends State<RecordPage> {
   Timer? _ticker;
   bool _starting = false;
+  bool _resuming = false;
   String? _error;
 
   bool _confirmed = false;
@@ -34,7 +35,7 @@ class _RecordPageState extends State<RecordPage> {
     super.didChangeDependencies();
     if (!_confirmed) {
       _confirmed = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _confirmAndStart());
+      WidgetsBinding.instance.addPostFrameCallback((_) => _checkPendingThenStart());
     }
   }
 
@@ -58,6 +59,59 @@ class _RecordPageState extends State<RecordPage> {
       ),
     );
     return ok == true;
+  }
+
+  /// If an unfinished upload was persisted from a previous run, offer to resume
+  /// it instead of starting a fresh recording.
+  Future<void> _checkPendingThenStart() async {
+    final svc = context.read<RecorderService>();
+    final pending = await svc.restorePendingSession();
+    if (pending == null) {
+      if (mounted) await _confirmAndStart();
+      return;
+    }
+    if (!mounted) return;
+    final resume = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('发现未完成的上传'),
+        content: Text(
+            '「${pending.title}」还有分片未上传（已传 ${(pending.uploadedBytes / 1024).toStringAsFixed(0)} KB）。\n是否继续上传？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('放弃'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('继续上传'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (resume == true) {
+      setState(() => _resuming = true);
+      try {
+        await svc.retryPendingUpload();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('补传完成，服务端正在转码')),
+        );
+        svc.clearSession();
+        Navigator.of(context).pop(true);
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _resuming = false;
+          _error = '续传失败: $e';
+        });
+      }
+    } else {
+      // User discarded it: delete the server session and clear local state.
+      await svc.abortRecording();
+      if (mounted) await _confirmAndStart();
+    }
   }
 
   Future<void> _confirmAndStart() async {
@@ -179,7 +233,11 @@ class _RecordPageState extends State<RecordPage> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  recording ? '正在录音 · 实时上传中' : (_starting ? '准备中…' : '已停止'),
+                  recording
+                      ? '正在录音 · 实时上传中'
+                      : (_resuming
+                          ? '正在续传未完成的分片…'
+                          : (_starting ? '准备中…' : '已停止')),
                   style: TextStyle(color: Colors.grey.shade600),
                 ),
                 if (session != null) ...[

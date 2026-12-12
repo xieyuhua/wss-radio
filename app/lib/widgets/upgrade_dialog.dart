@@ -49,22 +49,55 @@ class _UpgradeDialogBodyState extends State<_UpgradeDialogBody> {
     try {
       final dir = await getTemporaryDirectory();
       final path = '${dir.path}/wss-radio-${r.latestVersion}.apk';
-      final file = File(path);
-      if (await file.exists()) await file.delete();
+      final partPath = '$path.part';
+      final part = File(partPath);
+
+      // Resume from a previous partial download when possible (HTTP Range).
+      var startByte = 0;
+      if (await part.exists()) {
+        startByte = await part.length();
+      }
 
       final dio = Dio(BaseOptions(
         receiveTimeout: const Duration(minutes: 5),
         followRedirects: true,
       ));
-      await dio.download(
-        r.downloadUrl,
-        path,
-        onReceiveProgress: (received, total) {
+
+      final raf = await part.open(mode: startByte > 0 ? FileMode.append : FileMode.write);
+      try {
+        final response = await dio.get<ResponseBody>(
+          r.downloadUrl,
+          options: Options(
+            responseType: ResponseType.stream,
+            headers: startByte > 0 ? {'Range': 'bytes=$startByte-'} : null,
+            validateStatus: (code) => code != null && (code == 200 || code == 206),
+          ),
+        );
+        // If the server ignored Range (200), restart from zero.
+        if (startByte > 0 && response.statusCode == 200) {
+          await raf.truncate(0);
+          startByte = 0;
+        }
+        final contentLength = int.tryParse(
+                response.headers.value('content-length') ?? '') ??
+            0;
+        final total = startByte + contentLength;
+        var received = startByte;
+        await for (final chunk in response.data!.stream) {
+          await raf.writeFrom(chunk);
+          received += chunk.length;
           if (total > 0 && mounted) {
             setState(() => _progress = received / total);
           }
-        },
-      );
+        }
+      } finally {
+        await raf.close();
+      }
+
+      // Move the completed .part into the final .apk path.
+      final apk = File(path);
+      if (await apk.exists()) await apk.delete();
+      await part.rename(path);
 
       if (!mounted) return;
       // Launch the system package installer. open_filex maps .apk to

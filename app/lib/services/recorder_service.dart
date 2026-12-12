@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:typed_data';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../api/api_client.dart';
@@ -157,6 +159,54 @@ class RecorderService extends ChangeNotifier {
   }
 
   static const int _maxUploadAttempts = 6;
+  static const _kSession = 'rec_session';
+
+  /// Persists the in-progress session so uploads can resume after a restart.
+  Future<void> _persistSession(LocalSession? s) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (s == null || s.done) {
+      await prefs.remove(_kSession);
+      return;
+    }
+    await prefs.setString(_kSession, jsonEncode({
+      'recording_id': s.recordingId,
+      'title': s.title,
+      'file_path': s.filePath,
+      'content_type': s.contentType,
+      'next_seq': s.nextSeq,
+      'uploaded_bytes': s.uploadedBytes,
+    }));
+  }
+
+  /// Loads a persisted unfinished session (call once at startup).
+  /// Returns it if the local PCM file still exists.
+  Future<LocalSession?> restorePendingSession() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_kSession);
+    if (raw == null) return null;
+    try {
+      final m = jsonDecode(raw) as Map<String, dynamic>;
+      final path = m['file_path'] as String? ?? '';
+      if (path.isEmpty || !await File(path).exists()) {
+        await prefs.remove(_kSession);
+        return null;
+      }
+      final s = LocalSession(
+        recordingId: m['recording_id'] as String,
+        title: m['title'] as String? ?? '未命名录音',
+        filePath: path,
+        contentType: m['content_type'] as String? ?? 'audio/pcm;rate=16000;channels=1;bits=16',
+        nextSeq: (m['next_seq'] as num?)?.toInt() ?? 0,
+        uploadedBytes: (m['uploaded_bytes'] as num?)?.toInt() ?? 0,
+      );
+      _session = s;
+      notifyListeners();
+      return s;
+    } catch (_) {
+      await prefs.remove(_kSession);
+      return null;
+    }
+  }
 
   Future<void> _uploadWithRetry(LocalSession session, int seq, List<int> chunk) async {
     if (session.error != null) return;
@@ -166,6 +216,7 @@ class RecorderService extends ChangeNotifier {
         await _api.uploadChunk(session.recordingId, seq, chunk);
         session.nextSeq = seq + 1;
         session.uploadedBytes += chunk.length;
+        await _persistSession(session);
         notifyListeners();
         return;
       } catch (e) {
@@ -219,6 +270,7 @@ class RecorderService extends ChangeNotifier {
     session.failedSeq = null;
     session.done = true;
     _startedAt = null;
+    await _persistSession(null);
     notifyListeners();
     return completed;
   }
@@ -258,6 +310,7 @@ class RecorderService extends ChangeNotifier {
       final rec = await _api.completeRecording(session.recordingId);
       session.done = true;
       _startedAt = null;
+      await _persistSession(null);
       notifyListeners();
       return rec;
     } finally {
@@ -278,6 +331,7 @@ class RecorderService extends ChangeNotifier {
     _session?.done = true;
     _session = null;
     _startedAt = null;
+    _persistSession(null);
     notifyListeners();
   }
 
@@ -309,6 +363,7 @@ class RecorderService extends ChangeNotifier {
       } catch (_) {}
     }
     _session = null;
+    await _persistSession(null);
     notifyListeners();
   }
 
