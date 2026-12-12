@@ -51,17 +51,35 @@ class _UpgradeDialogBodyState extends State<_UpgradeDialogBody> {
       final path = '${dir.path}/wss-radio-${r.latestVersion}.apk';
       final partPath = '$path.part';
       final part = File(partPath);
-
-      // Resume from a previous partial download when possible (HTTP Range).
-      var startByte = 0;
-      if (await part.exists()) {
-        startByte = await part.length();
-      }
+      final apk = File(path);
 
       final dio = Dio(BaseOptions(
         receiveTimeout: const Duration(minutes: 5),
         followRedirects: true,
       ));
+
+      // 1) If a complete APK for this version is already on disk, install it
+      //    directly — no download at all.
+      if (await apk.exists()) {
+        final localSize = await apk.length();
+        final remoteSize = await _remoteSize(dio, r.downloadUrl);
+        final complete = remoteSize == null
+            ? localSize > 10 * 1024 * 1024 // can't verify: trust a plausible size
+            : localSize == remoteSize;
+        if (complete) {
+          if (await part.exists()) await part.delete();
+          await _install(path);
+          return;
+        }
+        // Stale/partial final file: drop it and fall through to (re)download.
+        await apk.delete();
+      }
+
+      // 2) Resume from a previous partial download when possible (HTTP Range).
+      var startByte = 0;
+      if (await part.exists()) {
+        startByte = await part.length();
+      }
 
       final raf = await part.open(mode: startByte > 0 ? FileMode.append : FileMode.write);
       try {
@@ -95,24 +113,10 @@ class _UpgradeDialogBodyState extends State<_UpgradeDialogBody> {
       }
 
       // Move the completed .part into the final .apk path.
-      final apk = File(path);
       if (await apk.exists()) await apk.delete();
       await part.rename(path);
 
-      if (!mounted) return;
-      // Launch the system package installer. open_filex maps .apk to
-      // application/vnd.android.package-archive and uses a FileProvider.
-      final res = await OpenFilex.open(path);
-      if (!mounted) return;
-      if (res.type != ResultType.done) {
-        setState(() {
-          _downloading = false;
-          _error = '无法启动安装器：${res.message}（请允许“安装未知应用”权限）';
-        });
-        return;
-      }
-      setState(() => _downloading = false);
-      if (!widget.result.forceUpdate) Navigator.of(context).pop();
+      await _install(path);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -120,6 +124,39 @@ class _UpgradeDialogBodyState extends State<_UpgradeDialogBody> {
         _error = '下载失败：$e';
       });
     }
+  }
+
+  /// Returns the remote file size via a HEAD request, or null if unknown.
+  Future<int?> _remoteSize(Dio dio, String url) async {
+    try {
+      final resp = await dio.head<int>(
+        url,
+        options: Options(
+          followRedirects: true,
+          validateStatus: (code) => code != null && code >= 200 && code < 400,
+        ),
+      );
+      final len = resp.headers.value('content-length');
+      if (len == null) return null;
+      return int.tryParse(len);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Launches the system installer for a local APK.
+  Future<void> _install(String path) async {
+    if (!mounted) return;
+    setState(() => _downloading = false);
+    final res = await OpenFilex.open(path);
+    if (!mounted) return;
+    if (res.type != ResultType.done) {
+      setState(() {
+        _error = '无法启动安装器：${res.message}（请允许“安装未知应用”权限）';
+      });
+      return;
+    }
+    if (!widget.result.forceUpdate) Navigator.of(context).pop();
   }
 
   @override
