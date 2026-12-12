@@ -33,6 +33,18 @@ type Config struct {
 	AdminUser      string
 	AdminPassword  string
 	AdminSecret    string
+
+	// Agent (AI assistant) settings.
+	AgentPGDSN        string
+	AgentLLMBaseURL   string
+	AgentLLMAPIKey    string
+	AgentLLMModel     string
+	AgentEmbedBaseURL string
+	AgentEmbedAPIKey  string
+	AgentEmbedModel   string
+	AgentEmbedDim     int
+	AgentAdminUser    string
+	AgentAdminPass    string
 }
 
 type MinIOConfig struct {
@@ -45,22 +57,32 @@ type MinIOConfig struct {
 
 func Load() (*Config, error) {
 	cfg := &Config{
-		HTTPAddr:       getEnv("HTTP_ADDR", ":8080"),
-		DBDSN:          getEnv("DB_DSN", "app:app@tcp(127.0.0.1:3306)/wss_radio?charset=utf8mb4&parseTime=True&loc=Local"),
-		RedisAddr:      getEnv("REDIS_ADDR", "127.0.0.1:6379"),
-		RedisPassword:  getEnv("REDIS_PASSWORD", ""),
-		RedisDB:        getEnvInt("REDIS_DB", 0),
-		JWTSecret:      getEnv("JWT_SECRET", ""),
-		JWTExpiry:      getEnvDuration("JWT_EXPIRY", 24*time.Hour),
-		DataDir:        getEnv("DATA_DIR", "./data"),
-		MaxChunkBytes:  getEnvInt64("MAX_CHUNK_BYTES", 4<<20),
-		PresignTTL:     getEnvDuration("PRESIGN_TTL", 10*time.Minute),
-		MQTTListenAddr: getEnv("MQTT_LISTEN_ADDR", ":1883"),
-		MQTTPublishURL: getEnv("MQTT_PUBLISH_URL", "tcp://127.0.0.1:1883"),
-		MQTTTopic:      getEnv("MQTT_TOPIC", "wss-radio"),
-		AdminUser:      getEnv("ADMIN_USER", "admin"),
-		AdminPassword:  getEnv("ADMIN_PASSWORD", "admin123"),
-		AdminSecret:    getEnv("ADMIN_SECRET", "change-me-admin"),
+		HTTPAddr:          getEnv("HTTP_ADDR", ":8080"),
+		DBDSN:             getEnv("DB_DSN", "app:app@tcp(127.0.0.1:3306)/wss_radio?charset=utf8mb4&parseTime=True&loc=Local"),
+		RedisAddr:         getEnv("REDIS_ADDR", "127.0.0.1:6379"),
+		RedisPassword:     getEnv("REDIS_PASSWORD", ""),
+		RedisDB:           getEnvInt("REDIS_DB", 0),
+		JWTSecret:         getEnv("JWT_SECRET", ""),
+		JWTExpiry:         getEnvDuration("JWT_EXPIRY", 24*time.Hour),
+		DataDir:           getEnv("DATA_DIR", "./data"),
+		MaxChunkBytes:     getEnvInt64("MAX_CHUNK_BYTES", 4<<20),
+		PresignTTL:        getEnvDuration("PRESIGN_TTL", 10*time.Minute),
+		MQTTListenAddr:    getEnv("MQTT_LISTEN_ADDR", ":1883"),
+		MQTTPublishURL:    getEnv("MQTT_PUBLISH_URL", "tcp://127.0.0.1:1883"),
+		MQTTTopic:         getEnv("MQTT_TOPIC", "wss-radio"),
+		AdminUser:         getEnv("ADMIN_USER", "admin"),
+		AdminPassword:     getEnv("ADMIN_PASSWORD", "admin123"),
+		AdminSecret:       getEnv("ADMIN_SECRET", "change-me-admin"),
+		AgentPGDSN:        getEnv("AGENT_PG_DSN", "host=127.0.0.1 user=agent password=agent dbname=agent port=5433 sslmode=disable TimeZone=Asia/Shanghai"),
+		AgentLLMBaseURL:   getEnv("AGENT_LLM_BASE_URL", "https://api.deepseek.com/v1"),
+		AgentLLMAPIKey:    getEnv("AGENT_LLM_API_KEY", ""),
+		AgentLLMModel:     getEnv("AGENT_LLM_MODEL", "deepseek-chat"),
+		AgentEmbedBaseURL: getEnv("AGENT_EMBED_BASE_URL", ""),
+		AgentEmbedAPIKey:  getEnv("AGENT_EMBED_API_KEY", ""),
+		AgentEmbedModel:   getEnv("AGENT_EMBED_MODEL", "text-embedding-3-small"),
+		AgentEmbedDim:     getEnvInt("AGENT_EMBED_DIM", 1024),
+		AgentAdminUser:    getEnv("AGENT_ADMIN_USER", "agent"),
+		AgentAdminPass:    getEnv("AGENT_ADMIN_PASS", "agent123"),
 		MinIO: MinIOConfig{
 			Endpoint:  getEnv("MINIO_ENDPOINT", "127.0.0.1:9000"),
 			AccessKey: getEnv("MINIO_ACCESS_KEY", ""),

@@ -2,8 +2,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import 'package:dio/dio.dart';
+
 import 'api/api_client.dart';
 import 'pages/home_page.dart';
+import 'services/agent_service.dart';
 import 'pages/login_page.dart';
 import 'pages/player_page.dart';
 import 'services/keep_alive_service.dart';
@@ -48,6 +51,9 @@ class WssRadioApp extends StatelessWidget {
         ),
         ChangeNotifierProvider<RecorderService>(
           create: (ctx) => RecorderService(ctx.read<ApiClient>()),
+        ),
+        ChangeNotifierProvider<AgentService>(
+          create: (_) => AgentService(Dio()),
         ),
         ChangeNotifierProvider<PushService>(
           create: (_) => PushService(

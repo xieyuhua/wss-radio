@@ -1,0 +1,114 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+
+/// One SSE event from the agent chat stream.
+class AgentEvent {
+  AgentEvent(this.type, this.data);
+  final String type;
+  final dynamic data;
+}
+
+/// Streaming HTTP client for the AI agent (POST /api/agent/chat, SSE).
+class AgentService extends ChangeNotifier {
+  AgentService(this._dio);
+
+  final Dio _dio;
+
+  set baseUrl(String v) => _dio.options.baseUrl = v;
+  String? _token;
+  set token(String? v) => _token = v;
+
+  Map<String, String> get _auth => _token == null ? {} : {'Authorization': 'Bearer $_token'};
+
+  Future<(String token, Map<String, dynamic> user)> login(String username, String password) async {
+    final resp = await _dio.post('/api/agent/login',
+        data: {'username': username, 'password': password});
+    final data = resp.data as Map<String, dynamic>;
+    return (data['token'] as String, data['user'] as Map<String, dynamic>);
+  }
+
+  Future<Map<String, dynamic>> me() async {
+    final resp = await _dio.get('/api/agent/me', options: Options(headers: _auth));
+    return resp.data as Map<String, dynamic>;
+  }
+
+  Future<List<Map<String, dynamic>>> sessions() async {
+    final resp = await _dio.get('/api/agent/sessions', options: Options(headers: _auth));
+    return (resp.data['items'] as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<int> createSession(String roleKey) async {
+    final resp = await _dio.post('/api/agent/sessions',
+        data: {'role_key': roleKey}, options: Options(headers: _auth));
+    return (resp.data['id'] as num).toInt();
+  }
+
+  Future<List<Map<String, dynamic>>> messages(int sessionId) async {
+    final resp = await _dio.get('/api/agent/sessions/$sessionId', options: Options(headers: _auth));
+    return (resp.data['messages'] as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<List<String>> hotQuestions() async {
+    try {
+      final resp = await _dio.get('/api/agent/hot-questions', options: Options(headers: _auth));
+      return (resp.data['items'] as List).map((e) => e['question'] as String).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<Map<String, dynamic>> getLLM() async {
+    final resp = await _dio.get('/api/agent/llm', options: Options(headers: _auth));
+    return resp.data as Map<String, dynamic>;
+  }
+
+  Future<void> saveLLM(Map<String, dynamic> cfg) async {
+    await _dio.post('/api/agent/llm', data: cfg, options: Options(headers: _auth));
+  }
+
+  Future<Map<String, dynamic>> testLLM(Map<String, dynamic> cfg) async {
+    final resp = await _dio.post('/api/agent/llm/test', data: cfg, options: Options(headers: _auth));
+    return resp.data as Map<String, dynamic>;
+  }
+
+  /// Streams a chat turn. Yields parsed events; callers update UI incrementally.
+  Stream<AgentEvent> chat({
+    required int sessionId,
+    required String roleKey,
+    required String input,
+    String clarifyAnswer = '',
+  }) async* {
+    final response = await _dio.post<ResponseBody>(
+      '/api/agent/chat',
+      data: {
+        'session_id': sessionId,
+        'role_key': roleKey,
+        'input': input,
+        'clarify_answer': clarifyAnswer,
+      },
+      options: Options(
+        headers: _auth,
+        responseType: ResponseType.stream,
+        receiveTimeout: const Duration(minutes: 5),
+      ),
+    );
+    final stream = response.data!.stream;
+    var buffer = '';
+    await for (final chunk in stream) {
+      buffer += utf8.decode(chunk, allowMalformed: true);
+      final parts = buffer.split('\n\n');
+      buffer = parts.removeLast();
+      for (final part in parts) {
+        final line = part.trim();
+        if (!line.startsWith('data:')) continue;
+        try {
+          final ev = jsonDecode(line.substring(5).trim()) as Map<String, dynamic>;
+          yield AgentEvent(ev['type'] as String? ?? '', ev['data']);
+        } catch (_) {}
+      }
+    }
+  }
+}

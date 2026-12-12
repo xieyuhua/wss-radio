@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../services/push_service.dart';
+import 'agent_page.dart';
 import 'messages_page.dart';
 import 'recordings_page.dart';
 import 'settings_page.dart';
@@ -34,7 +35,7 @@ class _HomePageState extends State<HomePage> {
   int _index = 0;
 
   void _selectTab(int index) {
-    if (index < 0 || index > 2) return;
+    if (index < 0 || index > 3) return;
     setState(() => _index = index);
   }
 
@@ -42,6 +43,7 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     const pages = [
       RecordingsPage(),
+      AgentPage(),
       MessagesPage(),
       SettingsPage(),
     ];
@@ -56,6 +58,10 @@ class _HomePageState extends State<HomePage> {
           destinations: [
             const NavigationDestination(
                 icon: Icon(Icons.mic_none), selectedIcon: Icon(Icons.mic), label: '录音'),
+            const NavigationDestination(
+                icon: Icon(Icons.psychology_outlined),
+                selectedIcon: Icon(Icons.psychology),
+                label: '助手'),
             NavigationDestination(
               icon: Badge(
                 isLabelVisible: unread > 0,

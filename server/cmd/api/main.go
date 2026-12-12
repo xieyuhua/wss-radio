@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/wss-radio/server/internal/agent"
 	"github.com/wss-radio/server/internal/config"
 	"github.com/wss-radio/server/internal/handler"
 	"github.com/wss-radio/server/internal/model"
@@ -18,6 +19,7 @@ import (
 	"github.com/wss-radio/server/internal/repo"
 	"github.com/wss-radio/server/internal/service"
 	"github.com/wss-radio/server/internal/storage"
+	"golang.org/x/crypto/bcrypt"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -85,6 +87,11 @@ func run() error {
 	r.Use(gin.Recovery(), requestLogger())
 	handler.New(authSvc, recSvc, msgSvc, admins, broker.Presence(), cfg.AdminSecret).RegisterRoutes(r, cfg.JWTSecret)
 
+	// AI assistant module (optional: skipped if PG is unreachable).
+	if err := wireAgent(r, cfg); err != nil {
+		slog.Warn("agent module disabled", "err", err)
+	}
+
 	srv := newHTTPServer(cfg.HTTPAddr, r)
 	errCh := make(chan error, 1)
 	go func() {
@@ -104,6 +111,46 @@ func run() error {
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer shutdownCancel()
 	return srv.Shutdown(shutdownCtx)
+}
+
+// wireAgent initializes the AI assistant (Postgres + pgvector + LLM) and mounts
+// its routes. Failures are non-fatal so the recording API still serves.
+func wireAgent(r *gin.Engine, cfg *config.Config) error {
+	store, err := agent.NewStore(cfg.AgentPGDSN, cfg.AgentEmbedDim)
+	if err != nil {
+		return err
+	}
+	if err := store.Migrate(); err != nil {
+		return err
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(cfg.AgentAdminPass), bcrypt.DefaultCost)
+	if err == nil {
+		_ = store.EnsureAdmin(cfg.AgentAdminUser, string(hash))
+	}
+	llm := agent.NewLLM(agent.LLMConfig{
+		BaseURL:        cfg.AgentLLMBaseURL,
+		APIKey:         cfg.AgentLLMAPIKey,
+		Model:          cfg.AgentLLMModel,
+		EmbeddingURL:   cfg.AgentEmbedBaseURL,
+		EmbeddingKey:   cfg.AgentEmbedAPIKey,
+		EmbeddingModel: cfg.AgentEmbedModel,
+		EmbeddingDim:   cfg.AgentEmbedDim,
+	})
+	provider := agent.NewLLMProvider(store, agent.LLMConfig{
+		BaseURL:        cfg.AgentLLMBaseURL,
+		APIKey:         cfg.AgentLLMAPIKey,
+		Model:          cfg.AgentLLMModel,
+		EmbeddingURL:   cfg.AgentEmbedBaseURL,
+		EmbeddingKey:   cfg.AgentEmbedAPIKey,
+		EmbeddingModel: cfg.AgentEmbedModel,
+		EmbeddingDim:   cfg.AgentEmbedDim,
+	})
+	kb := agent.NewKnowledgeService(store, provider)
+	ds := agent.NewDataSourceService(store)
+	mcp := agent.NewMCPManager(store)
+	agent.NewHTTPHandler(store, llm, provider, kb, ds, mcp, cfg.JWTSecret).Register(r)
+	slog.Info("agent module enabled", "console", "/agent")
+	return nil
 }
 
 func newHTTPServer(addr string, h http.Handler) *http.Server {

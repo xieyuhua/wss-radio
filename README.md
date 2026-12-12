@@ -132,6 +132,56 @@ MQTT 相关环境变量：`MQTT_LISTEN_ADDR`（默认 `:1883`）、`MQTT_PUBLISH
 - 引导「忽略电池优化」
 - 国产 ROM（MIUI/EMUI/ColorOS）仍需手动允许自启动，设置页有入口
 
+## AI 智能助手（Agent）
+
+PostgreSQL + pgvector 驱动的企业助手，**Web 控制台** `http://<服务器>:8084/agent`，App 内「助手」Tab 同步可用。
+
+### 能力
+
+| 功能 | 说明 |
+|---|---|
+| 知识库检索 | 文档自动分块 + embedding，向量 + 全文混合召回，再用 LLM 重排；按角色控制可见知识库 |
+| 业务数据库分析 | 配置只读数据源，同步表结构/注释，LLM 根据问题生成只读 SQL 并执行；结果以表格/图表展示 |
+| 条件不全时澄清 | 条件缺失时模型调用 `clarify` 工具向用户提问，确认后再继续分析 |
+| 常用查询示例 / 热门问题 | 可维护示例问答；高频问题自动进入推荐列表 |
+| 内置工具 | `db_schema`、`sql_query`、`kb_query`、`chart`、`clarify`，可逐个开关并按角色授权 |
+| 外接 MCP | 支持 stdio / HTTP 两种 MCP 服务，工具自动挂载给模型 |
+| 技能 | 可新增「技能」（注入系统提示的业务规则），按角色启用 |
+| 角色与权限 | admin / analyst / ops / viewer，能力项：`kb.read kb.write sql.read sql.write db.schema agent.tools mcp.manage skill.manage admin.manage` |
+| 流式输出 | SSE 逐字输出（打字机效果），支持展示思考过程（reasoning_content） |
+| 表格 / 图表 / 导出 | 表格渲染 + CSV 导出；chart 工具生成柱状/折线/饼图 |
+| 长文压缩 | 会话超过阈值自动把早期内容摘要化，保留上下文且不撑爆窗口 |
+| 记忆 | 会话历史与摘要持久化在 PG |
+
+### 启动
+
+```bash
+docker run -d --name wss-agent-pg -p 5433:5432 \
+  -e POSTGRES_USER=agent -e POSTGRES_PASSWORD=agent -e POSTGRES_DB=agent \
+  pgvector/pgvector:pg16
+```
+
+服务端环境变量：
+
+| 变量 | 说明 |
+|---|---|
+| `AGENT_PG_DSN` | PG 连接串（默认 `host=127.0.0.1 user=agent password=agent dbname=agent port=5433`） |
+| `AGENT_LLM_BASE_URL` / `AGENT_LLM_API_KEY` / `AGENT_LLM_MODEL` | OpenAI 兼容对话模型（DeepSeek/通义/Kimi/Ollama 均可） |
+| `AGENT_EMBED_BASE_URL` / `AGENT_EMBED_API_KEY` / `AGENT_EMBED_MODEL` / `AGENT_EMBED_DIM` | Embedding 服务（如硅基流动 `BAAI/bge-m3`，维度 1024） |
+| `AGENT_ADMIN_USER` / `AGENT_ADMIN_PASS` | 首次启动创建的控制台账号（默认 `admin / agent123`） |
+
+> 未配置或 key 无效时，Agent 模块的对话会返回上游错误，但不影响录音 API；知识库上传需要有效 embedding key。
+
+### 控制台
+
+- 登录后左侧可切换：对话、知识库、数据源、技能与工具、MCP、用户
+- 对话页支持打字机、思考折叠、表格、图表、CSV 导出、澄清问答、历史会话、角色切换
+- 数据源添加后需点「同步结构」拉取表与注释，供模型参考
+
+### App
+
+「助手」Tab：登录 agent 账号后可流式对话、查看思考过程、表格、澄清问答、历史会话与角色切换（图表在 Web 控制台查看效果最佳）。
+
 ## API
 
 ```

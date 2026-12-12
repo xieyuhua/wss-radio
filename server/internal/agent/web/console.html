@@ -1,0 +1,731 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>智能助手控制台</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:'Segoe UI','Microsoft YaHei',system-ui,sans-serif;background:#f6f7fb;color:#111827}
+.app{display:flex;height:100vh}
+.side{width:264px;background:#0f172a;color:#cbd5e1;display:flex;flex-direction:column;flex:0 0 264px}
+.side .brand{padding:16px 18px;font-weight:700;color:#fff;border-bottom:1px solid rgba(255,255,255,.08)}
+.side .sec{padding:12px 16px 4px;font-size:11px;color:#64748b}
+.side button.nav{display:block;width:100%;text-align:left;background:none;border:0;color:#cbd5e1;padding:9px 16px;font-size:13px;cursor:pointer}
+.side button.nav:hover{background:rgba(255,255,255,.06);color:#fff}
+.side .spacer{flex:1}
+.side .who{padding:12px 16px;border-top:1px solid rgba(255,255,255,.08);font-size:12px}
+.sess-link{display:block;padding:8px 16px;color:#cbd5e1;font-size:12px;text-decoration:none;cursor:pointer}
+.sess-link.active{background:rgba(255,255,255,.08)}
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.top{height:52px;display:flex;align-items:center;gap:12px;padding:0 18px;background:#fff;border-bottom:1px solid #e5e7eb}
+.top h1{font-size:16px;margin:0;flex:1}
+select,input,textarea{font-family:inherit;font-size:13px;border:1px solid #d1d5db;border-radius:8px;padding:8px 10px;background:#fff;color:#111827}
+textarea{resize:vertical}
+button.primary{background:#2563eb;color:#fff;border:0;border-radius:8px;padding:9px 16px;cursor:pointer;font-size:13px}
+button.primary:hover{background:#1d4ed8}
+button.ghost{background:#eef2ff;color:#4338ca;border:0;border-radius:8px;padding:8px 12px;cursor:pointer;font-size:12px}
+.chat{flex:1;display:flex;flex-direction:column;min-height:0}
+.msgs{flex:1;overflow-y:auto;padding:24px;display:flex;flex-direction:column;gap:18px}
+.msg{max-width:880px;width:100%;margin:0 auto}
+.msg .role{font-size:12px;color:#6b7280;margin-bottom:6px}
+.bubble{background:#fff;border-radius:12px;padding:14px 16px;box-shadow:0 3px 14px rgba(15,23,42,.05);line-height:1.7;white-space:pre-wrap;word-break:break-word}
+.msg.user .bubble{background:#2563eb;color:#fff}
+.think{border:1px dashed #c7d2fe;background:#f8faff;border-radius:10px;margin-bottom:8px;font-size:12px;color:#475569}
+.think summary{cursor:pointer;padding:8px 12px;color:#4338ca}
+.think .body{padding:0 12px 10px;white-space:pre-wrap}
+.tool{margin:6px 0;font-size:12px;color:#6b7280;border-left:3px solid #c7d2fe;padding-left:10px;white-space:pre-wrap}
+.clarify{border:1px solid #f59e0b;background:#fffbeb;border-radius:10px;padding:12px}
+.clarify .q{font-weight:600;margin-bottom:8px}
+.clarify .opts{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.clarify .opts button{background:#fff;border:1px solid #d1d5db;border-radius:999px;padding:6px 12px;cursor:pointer;font-size:12px}
+table{border-collapse:collapse;width:100%;font-size:12px;margin-top:8px}
+th,td{border:1px solid #eef2f7;padding:6px 8px;text-align:left;white-space:nowrap}
+th{background:#f8fafc;color:#475569;font-weight:600}
+.tblwrap{overflow:auto;max-height:360px;border-radius:8px}
+.chartbox{margin-top:10px;background:#fff;border:1px solid #eef2f7;border-radius:10px;padding:10px}
+.composer{border-top:1px solid #e5e7eb;background:#fff;padding:12px 18px}
+.composer .inner{max-width:880px;margin:0 auto;display:flex;gap:10px;align-items:flex-end}
+.composer textarea{flex:1;min-height:48px;max-height:160px}
+.hot{display:flex;flex-wrap:wrap;gap:8px;max-width:880px;margin:0 auto 10px}
+.hot span{font-size:12px;color:#6b7280;align-self:center}
+.hot button{background:#f1f5f9;border:0;border-radius:999px;padding:6px 12px;cursor:pointer;font-size:12px;color:#334155}
+.panel{padding:24px;overflow:auto;flex:1}
+.card{background:#fff;border-radius:12px;padding:18px;box-shadow:0 3px 14px rgba(15,23,42,.05);margin-bottom:16px;max-width:980px}
+.card h2{font-size:15px;margin:0 0 12px}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.row>*{flex:1;min-width:140px}
+.list{font-size:13px}
+.list .it{padding:10px 0;border-bottom:1px solid #f1f5f9;display:flex;gap:10px;justify-content:space-between;align-items:center}
+.muted{color:#9ca3af;font-size:12px}
+.login{max-width:360px;margin:12vh auto;background:#fff;border-radius:14px;padding:26px;box-shadow:0 12px 40px rgba(15,23,42,.12)}
+.login h1{font-size:20px;text-align:center;margin:0 0 16px}
+.login label{display:block;font-size:12px;color:#6b7280;margin:10px 0 4px}
+.login input{width:100%}
+.login button{width:100%;margin-top:16px}
+.err{color:#dc2626;font-size:12px;min-height:16px;margin-top:8px}
+.cmask{position:fixed;inset:0;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
+.cmodal{background:#fff;border-radius:14px;padding:20px;width:100%;max-width:440px;box-shadow:0 24px 60px rgba(0,0,0,.3)}
+.cmtitle{font-size:15px;font-weight:700;margin-bottom:8px}
+.cmq{font-size:14px;color:#334155;margin-bottom:14px;line-height:1.5}
+.cmodal .opt{display:flex;align-items:center;gap:8px;padding:9px 10px;border:1px solid #e5e7eb;border-radius:9px;margin-bottom:8px;cursor:pointer;font-size:13px}
+.cmodal .opt:hover{background:#f8fafc}
+.cmodal .opt input{width:auto;margin:0}
+.cmodal input[type=text],.cmodal input:not([type]){width:100%}
+.cmactions{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}
+@media(max-width:760px){
+  .side{position:fixed;left:-280px;top:0;bottom:0;z-index:30;transition:left .2s;box-shadow:4px 0 20px rgba(0,0,0,.3)}
+  .side.open{left:0}
+  .side.open::after{content:'';position:fixed;left:264px;top:0;right:0;bottom:0;background:rgba(0,0,0,.35)}
+  .main{width:100%}
+  .top{height:auto;min-height:52px;padding:8px 10px;flex-wrap:wrap;gap:8px}
+  .top h1{font-size:15px;width:100%}
+  #roleSel{flex:1;min-width:0}
+  #newChat{padding:6px 10px}
+  .msgs{padding:12px 10px;gap:12px}
+  .msg .bubble{padding:11px 12px;font-size:14px}
+  .composer{padding:8px 10px}
+  .composer textarea{min-height:42px}
+  .panel{padding:12px}
+  .card{padding:14px;border-radius:10px}
+  .row>*{min-width:100%!important;flex:1 1 100%}
+  table{font-size:11px}
+  .tblwrap{max-height:300px}
+  .chartbox svg{max-height:200px}
+  .hot{gap:6px}
+  .login{margin:8vh 14px;padding:20px}
+  .top select,.top .ghost{font-size:12px}
+}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+var S = { token: localStorage.getItem('agent_token') || '', user: null, role: null,
+  sessions: [], sessionId: 0, msgs: [], streaming: false, clarify: null, view: 'chat', hot: [], roleKey: '' };
+function $(sel, el){ return (el||document).querySelector(sel); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+
+function api(path, opts){
+  opts = opts || {};
+  opts.headers = Object.assign({'Content-Type':'application/json'}, opts.headers||{});
+  if (S.token) opts.headers['Authorization'] = 'Bearer ' + S.token;
+  return fetch('/api/agent' + path, opts).then(function(r){
+    return r.text().then(function(txt){
+      var data = null;
+      try { data = txt ? JSON.parse(txt) : null; } catch(e) { data = txt; }
+      if (r.status === 401) { logout(); throw new Error('未登录'); }
+      if (!r.ok) throw new Error((data && data.error) || ('HTTP ' + r.status));
+      return data;
+    });
+  });
+}
+
+function logout(){ S.token=''; S.user=null; localStorage.removeItem('agent_token'); renderLogin(); }
+
+function renderLogin(){
+  $('#root').innerHTML =
+    '<div class="login">' +
+      '<h1>智能助手控制台</h1>' +
+      '<label>用户名</label><input id="lu" autocomplete="username">' +
+      '<label>密码</label><input id="lp" type="password" autocomplete="current-password">' +
+      '<div class="err" id="lerr"></div>' +
+      '<button class="primary" id="lbtn">登录</button>' +
+    '</div>';
+  $('#lbtn').onclick = function(){
+    fetch('/api/agent/login', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({username: $('#lu').value, password: $('#lp').value})})
+      .then(function(r){ return r.json().then(function(d){ return {ok:r.ok, d:d}; }); })
+      .then(function(res){
+        if (!res.ok) throw new Error(res.d.error || '登录失败');
+        S.token = res.d.token; localStorage.setItem('agent_token', S.token); return boot();
+      }).catch(function(e){ $('#lerr').textContent = e.message; });
+  };
+  $('#lp').onkeydown = function(e){ if (e.key === 'Enter') $('#lbtn').click(); };
+}
+
+function boot(){
+  return api('/me').then(function(me){
+    S.user = me.user; S.role = me.role;
+    return Promise.all([loadSessions(), loadHot()]);
+  }).then(function(){ renderApp(); }).catch(function(){ renderLogin(); });
+}
+
+function loadSessions(){ return api('/sessions').then(function(d){ S.sessions = d.items; }).catch(function(){}); }
+function loadHot(){ return api('/hot-questions').then(function(d){ S.hot = d.items; }).catch(function(){ S.hot = []; }); }
+
+function roleName(k){ return ({admin:'管理员',analyst:'数据分析',ops:'运维',viewer:'访客'})[k] || k; }
+
+function renderApp(){
+  $('#root').innerHTML =
+    '<div class="app">' +
+      '<aside class="side" id="side">' +
+        '<div class="brand">智能助手</div>' +
+        '<div class="sec">工作台</div>' +
+        '<button class="nav" data-view="chat">对话</button>' +
+        '<button class="nav" data-view="kb">知识库</button>' +
+        '<button class="nav" data-view="db">数据源</button>' +
+        '<button class="nav" data-view="tools">技能与工具</button>' +
+        '<button class="nav" data-view="mcp">MCP</button>' +
+        '<button class="nav" data-view="users">用户</button>' +
+        '<button class="nav" data-view="llm">模型配置</button>' +
+        '<div class="sec">会话</div>' +
+        '<div id="sessList" style="overflow:auto;max-height:34vh"></div>' +
+        '<div class="spacer"></div>' +
+        '<div class="who" id="who"></div>' +
+      '</aside>' +
+      '<main class="main">' +
+        '<div class="top">' +
+          '<button class="ghost" id="menuBtn" style="display:none">菜单</button>' +
+          '<h1 id="title">对话</h1>' +
+          '<select id="roleSel"></select>' +
+          '<button class="ghost" id="newChat">新会话</button>' +
+        '</div>' +
+        '<div id="view"></div>' +
+      '</main>' +
+    '</div>';
+  $('#who').innerHTML = esc(S.user.display_name || S.user.username) + ' · ' + esc(roleName(S.user.role)) +
+    '<br><a href="#" id="logout" style="color:#94a3b8">退出</a>';
+  $('#logout').onclick = function(e){ e.preventDefault(); logout(); };
+  $('#menuBtn').onclick = function(){ $('#side').classList.toggle('open'); };
+  if (window.innerWidth <= 760) $('#menuBtn').style.display = 'inline-block';
+  var navs = document.querySelectorAll('.side [data-view]');
+  for (var i=0;i<navs.length;i++){ (function(b){ b.onclick = function(){ switchView(b.getAttribute('data-view')); }; })(navs[i]); }
+  $('#newChat').onclick = newChat;
+  renderRoleSelect();
+  renderSessions();
+  switchView('chat');
+}
+
+function renderRoleSelect(){
+  var sel = $('#roleSel');
+  var roles = ['admin','analyst','ops','viewer'];
+  sel.innerHTML = roles.map(function(r){
+    return '<option value="'+r+'"'+(r===S.user.role?' selected':'')+'>'+roleName(r)+'</option>';
+  }).join('');
+  S.roleKey = S.user.role;
+  sel.onchange = function(){ S.roleKey = sel.value; };
+}
+
+function renderSessions(){
+  var el = $('#sessList'); if (!el) return;
+  el.innerHTML = S.sessions.map(function(s){
+    return '<a class="sess-link'+(s.id===S.sessionId?' active':'')+'" data-id="'+s.id+'">'+esc(s.title||'新会话')+'</a>';
+  }).join('');
+  var links = el.querySelectorAll('a');
+  for (var i=0;i<links.length;i++){ (function(a){ a.onclick = function(e){ e.preventDefault(); openSession(+a.getAttribute('data-id')); }; })(links[i]); }
+}
+
+var VIEW_TITLES = {chat:'对话',kb:'知识库',db:'数据源',tools:'技能与工具',mcp:'MCP 服务',users:'用户',llm:'模型配置'};
+function switchView(v){
+  S.view = v;
+  $('#title').textContent = VIEW_TITLES[v] || v;
+  var el = $('#view');
+  if (v==='chat') return renderChat();
+  if (v==='kb') return renderKB(el);
+  if (v==='db') return renderDB(el);
+  if (v==='tools') return renderTools(el);
+  if (v==='mcp') return renderMCP(el);
+  if (v==='users') return renderUsers(el);
+  if (v==='llm') return renderLLM(el);
+}
+
+/* ---------------- chat ---------------- */
+function newChat(){ S.sessionId = 0; S.msgs = []; S.clarify = null; switchView('chat'); renderSessions(); }
+
+function openSession(id){
+  api('/sessions/'+id).then(function(data){
+    S.sessionId = id;
+    S.msgs = data.messages.filter(function(m){ return m.role !== 'tool'; }).map(function(m){
+      return { role:m.role, content:m.content||'', reasoning:m.reasoning||'',
+        attachments: m.attachments ? JSON.parse(m.attachments) : null };
+    });
+    S.clarify = null; switchView('chat'); renderSessions();
+  }).catch(function(e){ alert(e.message); });
+}
+
+function renderChat(){
+  $('#view').innerHTML =
+    '<div class="chat">' +
+      '<div class="msgs" id="msgs"></div>' +
+      '<div class="composer">' +
+        '<div class="hot" id="hot"></div>' +
+        '<div class="inner">' +
+          '<textarea id="input" placeholder="输入问题，例如：最近30天各渠道订单量，用柱状图展示"></textarea>' +
+          '<button class="primary" id="send">发送</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  renderHot();
+  renderMsgs();
+  $('#send').onclick = send;
+  $('#input').addEventListener('keydown', function(e){
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+  });
+}
+
+function renderHot(){
+  var el = $('#hot'); if (!el) return;
+  if (!S.hot || !S.hot.length) { el.innerHTML = ''; return; }
+  el.innerHTML = '<span>热门：</span>' + S.hot.map(function(q){ return '<button>'+esc(q.question)+'</button>'; }).join('');
+  var btns = el.querySelectorAll('button');
+  for (var i=0;i<btns.length;i++){ (function(b,idx){ b.onclick = function(){ $('#input').value = S.hot[idx].question; $('#input').focus(); }; })(btns[i], i); }
+}
+
+function renderMsgs(){
+  var el = $('#msgs'); if (!el) return;
+  var html = S.msgs.map(function(m,i){ return bubbleHtml(m, i); }).join('');
+  if (S.clarify) html += clarifyHtml();
+  el.innerHTML = html;
+  el.scrollTop = el.scrollHeight;
+  if (S.clarify) bindClarify();
+}
+
+function bubbleHtml(m, idx){
+  var html = '<div class="msg '+(m.role==='user'?'user':'')+'"><div class="role">'+(m.role==='user'?'我':'助手')+'</div>';
+  if (m.reasoning) {
+    var open = (idx === S.msgs.length-1) ? ' open' : '';
+    html += '<details class="think"'+open+'><summary>思考过程</summary><div class="body">'+esc(m.reasoning)+'</div></details>';
+  }
+  html += '<div class="bubble">'+esc(m.content)+'</div>';
+  if (m.tools && m.tools.length) {
+    html += m.tools.map(function(t){ return '<div class="tool">工具 '+esc(t.name)+': '+esc(t.preview)+'</div>'; }).join('');
+  }
+  if (m.attachments) html += renderAttachments(m.attachments, idx);
+  html += '</div>';
+  return html;
+}
+
+function renderAttachments(atts, idx){
+  var html = '';
+  for (var i=0;i<atts.length;i++){
+    var a = atts[i];
+    if (a.kind === 'table') {
+      html += '<div class="tblwrap"><table><thead><tr>';
+      html += a.columns.map(function(c){ return '<th>'+esc(c)+'</th>'; }).join('');
+      html += '</tr></thead><tbody>';
+      html += a.rows.map(function(r){ return '<tr>'+r.map(function(c){ return '<td>'+esc(c)+'</td>'; }).join('')+'</tr>'; }).join('');
+      html += '</tbody></table></div>';
+      html += '<div style="margin-top:6px"><button class="ghost" data-export="'+idx+'">导出 CSV</button> <span class="muted">'+a.rows.length+' 行 · '+a.elapsed_ms+'ms</span></div>';
+      if (a.sql) html += '<details class="think"><summary>SQL</summary><div class="body">'+esc(a.sql)+'</div></details>';
+    } else if (a.kind === 'chart') {
+      html += renderChart(a.spec);
+    } else if (a.kind === 'sources') {
+      var items = a.items.map(function(s){ return '· '+esc(s.title)+'（'+(s.score*100).toFixed(0)+'%）\n'+esc(s.snippet); }).join('\n\n');
+      html += '<details class="think"><summary>引用来源（'+a.items.length+'）</summary><div class="body">'+items+'</div></details>';
+    }
+  }
+  return html;
+}
+
+function renderChart(spec){
+  if (!spec) return '';
+  var series = Object.entries(spec.series||{});
+  if (!series.length) return '';
+  var W=640, H=260, padL=44, padR=12, padT=16, padB=34;
+  var n = Math.max(1, (spec.labels||[]).length);
+  var max = 1; series.forEach(function(pair){ pair[1].forEach(function(v){ if (v>max) max=v; }); });
+  var colors = ['#2563eb','#16a34a','#f59e0b','#ef4444','#8b5cf6'];
+  var cw = (W-padL-padR)/n, body = '';
+  if (spec.type === 'pie') {
+    var vals = series[0][1], total = vals.reduce(function(a,b){return a+b;},0)||1, acc=0, cx=200, cy=140, r=90;
+    vals.forEach(function(v,i){
+      var a0=acc/total*2*Math.PI, a1=(acc+v)/total*2*Math.PI;
+      var x0=cx+r*Math.cos(a0), y0=cy+r*Math.sin(a0), x1=cx+r*Math.cos(a1), y1=cy+r*Math.sin(a1);
+      var large = (a1-a0)>Math.PI?1:0;
+      body += '<path d="M'+cx+','+cy+' L'+x0+','+y0+' A'+r+','+r+' 0 '+large+' 1 '+x1+','+y1+' Z" fill="'+colors[i%colors.length]+'" opacity=".85"/>';
+      acc += v;
+    });
+  } else {
+    series.forEach(function(pair, si){
+      var vals = pair[1], color = colors[si%colors.length];
+      if (spec.type === 'line') {
+        var pts = vals.map(function(v,i){ return (padL+i*cw+cw/2)+','+(padT+(H-padT-padB)*(1-v/max)); }).join(' ');
+        body += '<polyline points="'+pts+'" fill="none" stroke="'+color+'" stroke-width="2"/>';
+        body += vals.map(function(v,i){ return '<circle cx="'+(padL+i*cw+cw/2)+'" cy="'+(padT+(H-padT-padB)*(1-v/max))+'" r="3" fill="'+color+'"/>'; }).join('');
+      } else {
+        vals.forEach(function(v,i){
+          var h=(H-padT-padB)*(v/max);
+          body += '<rect x="'+(padL+i*cw+4)+'" y="'+(padT+(H-padT-padB)-h)+'" width="'+Math.max(2,cw-8)+'" height="'+h+'" rx="3" fill="'+color+'" opacity=".85"/>';
+        });
+      }
+    });
+  }
+  var labels = (spec.labels||[]).map(function(l,i){
+    return spec.type==='pie' ? '' : '<text x="'+(padL+i*cw+cw/2)+'" y="'+(H-12)+'" font-size="10" fill="#64748b" text-anchor="middle">'+esc(String(l).slice(0,8))+'</text>';
+  }).join('');
+  var legend = (spec.type==='pie' ? (spec.labels||[]).map(function(l,i){
+    return '<div><i style="display:inline-block;width:10px;height:10px;background:'+colors[i%colors.length]+';border-radius:2px;margin-right:6px"></i>'+esc(l)+'</div>';
+  }) : series.map(function(pair,i){
+    return '<div><i style="display:inline-block;width:10px;height:10px;background:'+colors[i%colors.length]+';border-radius:2px;margin-right:6px"></i>'+esc(pair[0])+'</div>';
+  })).join('');
+  return '<div class="chartbox"><div style="font-size:13px;font-weight:600;margin-bottom:6px">'+esc(spec.title||'')+'</div>' +
+    '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">' +
+      '<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;max-width:'+W+'px;height:auto">'+body+labels+'</svg>' +
+      '<div style="font-size:11px;color:#475569;display:flex;flex-direction:column;gap:4px">'+legend+'</div>' +
+    '</div></div>';
+}
+
+// Inline reminder in the transcript; the actual answer is collected by a modal.
+function clarifyHtml(){
+  var c = S.clarify;
+  return '<div class="msg"><div class="role">助手</div><div class="clarify">' +
+    '<div class="q">需要确认：'+esc(c.question)+'</div>' +
+    '<button class="primary" id="clarifyOpen" style="margin-top:8px">打开确认</button>' +
+    '</div></div>';
+}
+
+function bindClarify(){
+  var b = $('#clarifyOpen'); if (b) b.onclick = openClarifyModal;
+  // Auto-open the modal as soon as the question arrives.
+  openClarifyModal();
+}
+
+// openClarifyModal renders single / multiple / text / confirm inputs.
+function openClarifyModal(){
+  var c = S.clarify; if (!c || document.getElementById('clarifyMask')) return;
+  var type = c.type || ((c.options && c.options.length) ? 'single' : 'text');
+  var opts = c.options || [];
+  var body = '';
+  if (type === 'single') {
+    body = opts.map(function(o,i){
+      return '<label class="opt"><input type="radio" name="cl" value="'+esc(o)+'"'+(i===0?' checked':'')+'> '+esc(o)+'</label>';
+    }).join('');
+    if (c.allow_custom) body += '<input id="clCustom" placeholder="或自定义输入" style="margin-top:8px">';
+  } else if (type === 'multiple') {
+    body = opts.map(function(o){
+      return '<label class="opt"><input type="checkbox" name="cl" value="'+esc(o)+'"> '+esc(o)+'</label>';
+    }).join('');
+    if (c.allow_custom) body += '<input id="clCustom" placeholder="补充其他（可选）" style="margin-top:8px">';
+  } else if (type === 'confirm') {
+    body = '<div class="opts">' + (opts.length?opts:['是','否']).map(function(o,i){
+      return '<button class="'+(i===0?'primary':'ghost')+'" data-confirm="'+esc(o)+'">'+esc(o)+'</button>';
+    }).join('') + '</div>';
+  } else {
+    body = '<input id="clText" placeholder="'+esc(c.placeholder||'请输入')+'" style="width:100%">';
+  }
+  var mask = document.createElement('div');
+  mask.id = 'clarifyMask';
+  mask.className = 'cmask';
+  mask.innerHTML = '<div class="cmodal"><div class="cmtitle">需要确认</div>' +
+    '<div class="cmq">'+esc(c.question)+'</div>' + body +
+    '<div class="cmactions"><button class="ghost" id="clCancel">取消</button>' +
+    '<button class="primary" id="clOk">确认</button></div></div>';
+  document.body.appendChild(mask);
+
+  var close = function(){ mask.remove(); };
+  document.getElementById('clCancel').onclick = function(){ close(); S.clarify = null; renderMsgs(); };
+  document.getElementById('clOk').onclick = function(){
+    var answer = collectClarify(type);
+    if (!answer) { return; }
+    close();
+    submitClarify(answer);
+  };
+  var cf = mask.querySelectorAll('[data-confirm]');
+  for (var i=0;i<cf.length;i++){ (function(b){
+    b.onclick = function(){ close(); submitClarify(b.getAttribute('data-confirm')); };
+  })(cf[i]); }
+  var txt = document.getElementById('clText');
+  if (txt) { txt.focus(); txt.onkeydown = function(e){ if (e.key==='Enter') document.getElementById('clOk').click(); }; }
+}
+
+function collectClarify(type){
+  if (type === 'single') {
+    var r = document.querySelector('input[name="cl"]:checked');
+    var v = r ? r.value : '';
+    var cust = document.getElementById('clCustom');
+    if (cust && cust.value.trim()) v = v ? v + '；' + cust.value.trim() : cust.value.trim();
+    return v;
+  }
+  if (type === 'multiple') {
+    var picked = [];
+    var boxes = document.querySelectorAll('input[name="cl"]:checked');
+    for (var i=0;i<boxes.length;i++) picked.push(boxes[i].value);
+    var cust2 = document.getElementById('clCustom');
+    if (cust2 && cust2.value.trim()) picked.push(cust2.value.trim());
+    return picked.join('、');
+  }
+  if (type === 'text') {
+    var t = document.getElementById('clText');
+    return t ? t.value.trim() : '';
+  }
+  return '';
+}
+
+function submitClarify(answer){
+  if (!answer || !S.clarify) return;
+  var origin = S.clarify.originInput || '';
+  S.clarify = null;
+  S.msgs.push({role:'user', content:'（补充）'+answer});
+  renderMsgs();
+  streamChat(answer, origin);
+}
+
+function send(){
+  var input = $('#input'); if (!input || S.streaming) return;
+  var text = input.value.trim(); if (!text) return;
+  input.value = '';
+  S.msgs.push({role:'user', content:text});
+  renderMsgs();
+  streamChat(text, '');
+}
+
+function streamChat(input, originInput){
+  if (S.streaming) return;
+  S.streaming = true;
+  var assistant = {role:'assistant', content:'', reasoning:'', tools:[], attachments:null};
+  S.msgs.push(assistant);
+  var clarifyPending = null;
+
+  fetch('/api/agent/chat', {
+    method:'POST',
+    headers:{'Content-Type':'application/json','Authorization':'Bearer '+S.token},
+    body: JSON.stringify({session_id:S.sessionId, role_key:S.roleKey, input:input, clarify_answer: originInput ? input : ''})
+  }).then(function(resp){
+    if (!resp.ok || !resp.body) throw new Error('HTTP ' + resp.status);
+    var reader = resp.body.getReader(); var decoder = new TextDecoder(); var buf = '';
+    function pump(){
+      return reader.read().then(function(r){
+        if (r.done) return;
+        buf += decoder.decode(r.value, {stream:true});
+        var parts = buf.split('\n\n'); buf = parts.pop();
+        parts.forEach(function(part){
+          var line = part.trim();
+          if (line.indexOf('data:') !== 0) return;
+          var ev; try { ev = JSON.parse(line.slice(5).trim()); } catch(e){ return; }
+          if (ev.type === 'clarify') clarifyPending = ev.data;
+          handleEvent(ev, assistant);
+        });
+        renderMsgs();
+        return pump();
+      });
+    }
+    return pump();
+  }).catch(function(e){
+    assistant.content += '\n[错误] ' + e.message; renderMsgs();
+  }).then(function(){
+    S.streaming = false;
+    if (clarifyPending) {
+      S.clarify = Object.assign({originInput: input}, clarifyPending);
+      if (assistant && !assistant.content) assistant.content = clarifyPending.question;
+    }
+    renderMsgs();
+    loadSessions().then(renderSessions);
+  });
+}
+
+function handleEvent(ev, assistant){
+  if (ev.type === 'reasoning') assistant.reasoning += (ev.data||'');
+  else if (ev.type === 'text') assistant.content += (ev.data||'');
+  else if (ev.type === 'tool_start') assistant.tools.push({name:ev.data.name, preview:'调用中…'});
+  else if (ev.type === 'tool_result') {
+    var r = ev.data.result || ''; var preview = r.length>120 ? r.slice(0,120)+'…' : r;
+    var t = null; for (var i=0;i<assistant.tools.length;i++){ if (assistant.tools[i].name===ev.data.name) { t=assistant.tools[i]; break; } }
+    if (t) t.preview = preview; else assistant.tools.push({name:ev.data.name, preview:preview});
+  } else if (ev.type === 'error') assistant.content += '\n[错误] ' + ev.data;
+}
+
+document.addEventListener('click', function(e){
+  var b = e.target.closest ? e.target.closest('[data-export]') : null;
+  if (b) exportCSV(+b.getAttribute('data-export'));
+});
+
+function exportCSV(idx){
+  var m = S.msgs[idx]; if (!m || !m.attachments) return;
+  var t = m.attachments.find(function(a){ return a.kind==='table'; }); if (!t) return;
+  var escape = function(v){ return '"' + String(v==null?'':v).replace(/"/g,'""') + '"'; };
+  var csv = t.columns.map(escape).join(',') + '\n' + t.rows.map(function(r){ return r.map(escape).join(','); }).join('\n');
+  var blob = new Blob(['\ufeff' + csv], {type:'text/csv;charset=utf-8'});
+  var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'query_' + Date.now() + '.csv'; a.click();
+}
+
+/* ---------------- management ---------------- */
+function renderKB(el){
+  el.innerHTML =
+    '<div class="panel">' +
+      '<div class="card"><h2>新建知识库</h2><div class="row">' +
+        '<input id="kbName" placeholder="名称"><input id="kbDesc" placeholder="描述"><input id="kbRoles" placeholder="允许角色(逗号分隔,留空=全部)">' +
+      '</div><button class="primary" id="kbCreate">创建</button></div>' +
+      '<div class="card"><h2>知识库列表</h2><div class="list" id="kbList">加载中…</div></div>' +
+      '<div class="card"><h2>上传文档</h2><div class="row"><select id="kbSel"></select><input id="docTitle" placeholder="文档标题"></div>' +
+        '<textarea id="docContent" style="width:100%;min-height:120px" placeholder="粘贴文档内容，将自动分块并向量化"></textarea>' +
+        '<div style="margin-top:10px"><button class="primary" id="docUpload">上传并向量化</button> <span class="muted" id="docStatus"></span></div>' +
+      '</div>' +
+    '</div>';
+  api('/kbs').then(function(d){
+    var kbs = d.items;
+    $('#kbList').innerHTML = kbs.map(function(k){
+      return '<div class="it"><div><b>'+esc(k.name)+'</b><div class="muted">'+esc(k.description||'')+'</div></div><div class="muted">'+esc(k.allowed_roles||'全部角色')+'</div></div>';
+    }).join('') || '<div class="muted">暂无</div>';
+    $('#kbSel').innerHTML = kbs.map(function(k){ return '<option value="'+k.id+'">'+esc(k.name)+'</option>'; }).join('');
+  });
+  $('#kbCreate').onclick = function(){
+    api('/kbs', {method:'POST', body: JSON.stringify({name:$('#kbName').value, description:$('#kbDesc').value,
+      allowed_roles: JSON.stringify($('#kbRoles').value.split(',').filter(Boolean))})})
+      .then(function(){ switchView('kb'); }).catch(function(e){ alert(e.message); });
+  };
+  $('#docUpload').onclick = function(){
+    var kbId = +$('#kbSel').value; if (!kbId) return alert('先创建知识库');
+    $('#docStatus').textContent = '向量化中…';
+    api('/kbs/'+kbId+'/docs', {method:'POST', body: JSON.stringify({title:$('#docTitle').value||'文档', content:$('#docContent').value})})
+      .then(function(){ $('#docStatus').textContent='完成'; $('#docContent').value=''; })
+      .catch(function(e){ $('#docStatus').textContent='失败: '+e.message; });
+  };
+}
+
+function renderDB(el){
+  el.innerHTML =
+    '<div class="panel">' +
+      '<div class="card"><h2>添加数据源</h2>' +
+        '<div class="row"><input id="dsName" placeholder="名称"><select id="dsDriver"><option value="mysql">MySQL</option><option value="postgres">PostgreSQL</option></select></div>' +
+        '<div class="row"><input id="dsDSN" placeholder="DSN，如 app:app@tcp(127.0.0.1:3306)/db"></div>' +
+        '<div class="row"><input id="dsRoles" placeholder="允许角色(逗号分隔)"><label style="display:flex;align-items:center;gap:6px;min-width:0"><input type="checkbox" id="dsRO" checked style="width:auto">只读</label></div>' +
+        '<button class="primary" id="dsCreate">添加</button></div>' +
+      '<div class="card"><h2>数据源列表</h2><div class="list" id="dsList">加载中…</div></div>' +
+    '</div>';
+  function list(){
+    return api('/datasources').then(function(d){
+      var items = d.items;
+      $('#dsList').innerHTML = items.map(function(x){
+        return '<div class="it"><div><b>'+esc(x.name)+'</b> <span class="muted">'+esc(x.driver)+(x.read_only?' 只读':'')+'</span></div>' +
+          '<div><button class="ghost" data-test="'+x.id+'">测试</button> <button class="ghost" data-sync="'+x.id+'">同步结构</button></div></div>';
+      }).join('') || '<div class="muted">暂无</div>';
+      var tb = document.querySelectorAll('[data-test]');
+      for (var i=0;i<tb.length;i++){ (function(b){ b.onclick = function(){ api('/datasources/'+b.getAttribute('data-test')+'/test',{method:'POST'}).then(function(){alert('连接成功');}).catch(function(e){alert('失败: '+e.message);}); }; })(tb[i]); }
+      var sb = document.querySelectorAll('[data-sync]');
+      for (var j=0;j<sb.length;j++){ (function(b){ b.onclick = function(){ api('/datasources/'+b.getAttribute('data-sync')+'/sync',{method:'POST'}).then(function(r){alert('已同步 '+r.tables+' 张表');}).catch(function(e){alert('失败: '+e.message);}); }; })(sb[j]); }
+    });
+  }
+  list();
+  $('#dsCreate').onclick = function(){
+    api('/datasources', {method:'POST', body: JSON.stringify({name:$('#dsName').value, driver:$('#dsDriver').value,
+      dsn:$('#dsDSN').value, read_only:$('#dsRO').checked, allowed_roles: JSON.stringify($('#dsRoles').value.split(',').filter(Boolean))})})
+      .then(list).catch(function(e){ alert(e.message); });
+  };
+}
+
+function renderTools(el){
+  el.innerHTML =
+    '<div class="panel">' +
+      '<div class="card"><h2>内置工具</h2><div class="list" id="toolList">加载中…</div></div>' +
+      '<div class="card"><h2>技能（注入系统提示）</h2>' +
+        '<div class="row"><input id="skKey" placeholder="key"><input id="skName" placeholder="名称"><input id="skRoles" placeholder="允许角色"></div>' +
+        '<textarea id="skBody" style="width:100%;min-height:100px" placeholder="技能说明，例如：查询订单必须使用 order 表，金额单位为分。"></textarea>' +
+        '<div style="margin-top:10px"><button class="primary" id="skSave">保存技能</button></div>' +
+        '<div class="list" id="skList" style="margin-top:12px"></div>' +
+      '</div>' +
+    '</div>';
+  api('/tools').then(function(d){
+    $('#toolList').innerHTML = d.items.map(function(t){
+      return '<div class="it"><div><b>'+esc(t.key)+'</b></div><div><label><input type="checkbox" data-tool="'+esc(t.key)+'" '+(t.enabled?'checked':'')+' style="width:auto"> 启用</label></div></div>';
+    }).join('');
+    var cbs = document.querySelectorAll('[data-tool]');
+    for (var i=0;i<cbs.length;i++){ (function(cb){ cb.onchange = function(){
+      api('/tools',{method:'POST',body:JSON.stringify({key:cb.getAttribute('data-tool'),enabled:cb.checked,allowed_roles:'[]'})}).catch(function(e){alert(e.message);});
+    }; })(cbs[i]); }
+  });
+  api('/skills').then(function(d){
+    $('#skList').innerHTML = d.items.map(function(s){
+      return '<div class="it"><div><b>'+esc(s.name)+'</b> <span class="muted">'+esc(s.key)+'</span><div class="muted">'+esc(s.description||'')+'</div></div><button class="ghost" data-del="'+s.id+'">删除</button></div>';
+    }).join('') || '<div class="muted">暂无技能</div>';
+    var ds = document.querySelectorAll('[data-del]');
+    for (var j=0;j<ds.length;j++){ (function(b){ b.onclick = function(){ api('/skills/'+b.getAttribute('data-del'),{method:'DELETE'}).then(function(){ switchView('tools'); }); }; })(ds[j]); }
+  });
+  $('#skSave').onclick = function(){
+    api('/skills', {method:'POST', body: JSON.stringify({key:$('#skKey').value, name:$('#skName').value,
+      body:$('#skBody').value, allowed_roles: JSON.stringify($('#skRoles').value.split(',').filter(Boolean))})})
+      .then(function(){ switchView('tools'); }).catch(function(e){ alert(e.message); });
+  };
+}
+
+function renderMCP(el){
+  el.innerHTML =
+    '<div class="panel">' +
+      '<div class="card"><h2>添加 MCP 服务</h2>' +
+        '<div class="row"><input id="mName" placeholder="名称"><select id="mTransport"><option value="stdio">stdio（本地进程）</option><option value="http">HTTP</option></select></div>' +
+        '<div class="row"><input id="mEndpoint" placeholder="stdio: 命令（如 npx），HTTP: 完整 URL"></div>' +
+        '<div class="row"><input id="mArgs" placeholder="stdio 参数 JSON 数组，如 [-y, @modelcontextprotocol/server-filesystem, /data]"></div>' +
+        '<div class="row"><input id="mEnv" placeholder="环境变量 JSON，如 {TOKEN:xxx}"><input id="mRoles" placeholder="允许角色"></div>' +
+        '<button class="primary" id="mSave">保存</button></div>' +
+      '<div class="card"><h2>MCP 列表</h2><div class="list" id="mList">加载中…</div></div>' +
+    '</div>';
+  api('/mcp').then(function(d){
+    $('#mList').innerHTML = d.items.map(function(m){
+      return '<div class="it"><div><b>'+esc(m.name)+'</b> <span class="muted">'+esc(m.transport)+' · '+esc(m.endpoint)+'</span></div><button class="ghost" data-mdel="'+m.id+'">删除</button></div>';
+    }).join('') || '<div class="muted">暂无 MCP 服务</div>';
+    var ds = document.querySelectorAll('[data-mdel]');
+    for (var i=0;i<ds.length;i++){ (function(b){ b.onclick = function(){ api('/mcp/'+b.getAttribute('data-mdel'),{method:'DELETE'}).then(function(){ switchView('mcp'); }); }; })(ds[i]); }
+  });
+  $('#mSave').onclick = function(){
+    api('/mcp', {method:'POST', body: JSON.stringify({name:$('#mName').value, transport:$('#mTransport').value,
+      endpoint:$('#mEndpoint').value, args:$('#mArgs').value, env:$('#mEnv').value, allowed_roles: JSON.stringify($('#mRoles').value.split(',').filter(Boolean))})})
+      .then(function(){ switchView('mcp'); }).catch(function(e){ alert(e.message); });
+  };
+}
+
+function renderUsers(el){
+  el.innerHTML =
+    '<div class="panel">' +
+      '<div class="card"><h2>新建用户</h2><div class="row">' +
+        '<input id="uName" placeholder="用户名"><input id="uPass" type="password" placeholder="密码(至少6位)"><input id="uDisplay" placeholder="显示名">' +
+        '<select id="uRole"><option value="viewer">访客</option><option value="ops">运维</option><option value="analyst">数据分析</option><option value="admin">管理员</option></select></div>' +
+        '<button class="primary" id="uCreate">创建</button></div>' +
+      '<div class="card"><h2>用户列表</h2><div class="list" id="uList">加载中…</div></div>' +
+    '</div>';
+  api('/users').then(function(d){
+    $('#uList').innerHTML = d.items.map(function(u){
+      return '<div class="it"><div><b>'+esc(u.display_name||u.username)+'</b> <span class="muted">@'+esc(u.username)+'</span></div><div class="muted">'+roleName(u.role)+'</div></div>';
+    }).join('');
+  }).catch(function(e){ $('#uList').innerHTML = '<div class="muted">'+esc(e.message)+'</div>'; });
+  $('#uCreate').onclick = function(){
+    api('/users', {method:'POST', body: JSON.stringify({username:$('#uName').value, password:$('#uPass').value,
+      display_name:$('#uDisplay').value, role:$('#uRole').value})})
+      .then(function(){ switchView('users'); }).catch(function(e){ alert(e.message); });
+  };
+}
+
+function renderLLM(el){
+  el.innerHTML =
+    '<div class="panel"><div class="card"><h2>模型配置（保存后立即生效，无需重启）</h2>' +
+      '<div class="muted" style="margin-bottom:12px">配置 OpenAI 兼容接口。DeepSeek：https://api.deepseek.com/v1；' +
+        '通义：https://dashscope.aliyuncs.com/compatible-mode/v1；Ollama：http://127.0.0.1:11434/v1；' +
+        'Embedding 可用硅基流动 https://api.siliconflow.cn/v1 + BAAI/bge-m3（维度 1024）。</div>' +
+      '<div class="row"><input id="lmBase" placeholder="对话 Base URL"><input id="lmModel" placeholder="对话模型名"></div>' +
+      '<div class="row"><input id="lmKey" type="password" placeholder="对话 API Key（留空/掩码则保持不变）"></div>' +
+      '<div class="row"><input id="lmEBase" placeholder="Embedding Base URL（可留空复用对话地址）"><input id="lmEModel" placeholder="Embedding 模型名"></div>' +
+      '<div class="row"><input id="lmEKey" type="password" placeholder="Embedding API Key（留空则保持不变）"><input id="lmEDim" type="number" placeholder="向量维度，如 1024"></div>' +
+      '<div class="row" style="margin-top:14px">' +
+        '<button class="primary" id="lmSave">保存</button>' +
+        '<button class="ghost" id="lmTest">测试连接</button>' +
+        '<span class="muted" id="lmStatus"></span>' +
+      '</div></div></div>';
+  api('/llm').then(function(s){
+    $('#lmBase').value = s.base_url||''; $('#lmModel').value = s.model||'';
+    $('#lmKey').value = s.api_key||''; $('#lmEBase').value = s.embed_base_url||'';
+    $('#lmEModel').value = s.embed_model||''; $('#lmEKey').value = s.embed_api_key||'';
+    $('#lmEDim').value = s.embed_dim||1024;
+  }).catch(function(e){ $('#lmStatus').textContent = e.message; });
+  function collect(){
+    return { base_url:$('#lmBase').value.trim(), api_key:$('#lmKey').value.trim(), model:$('#lmModel').value.trim(),
+      embed_base_url:$('#lmEBase').value.trim(), embed_api_key:$('#lmEKey').value.trim(),
+      embed_model:$('#lmEModel').value.trim(), embed_dim:parseInt($('#lmEDim').value)||1024 };
+  }
+  $('#lmSave').onclick = function(){
+    api('/llm', {method:'POST', body: JSON.stringify(collect())})
+      .then(function(){ $('#lmStatus').textContent='已保存，立即生效'; })
+      .catch(function(e){ $('#lmStatus').textContent='失败: '+e.message; });
+  };
+  $('#lmTest').onclick = function(){
+    $('#lmStatus').textContent='测试中…';
+    api('/llm/test', {method:'POST', body: JSON.stringify(collect())}).then(function(r){
+      var msg = '对话: ' + (r.chat_ok?'OK':'失败 '+(r.chat_error||''));
+      if (r.embed_ok || r.embed_error) msg += ' | 向量: ' + (r.embed_ok?'OK':'失败 '+(r.embed_error||''));
+      $('#lmStatus').textContent = msg;
+    }).catch(function(e){ $('#lmStatus').textContent='失败: '+e.message; });
+  };
+}
+
+if (S.token) boot(); else renderLogin();
+</script>
+</body>
+</html>

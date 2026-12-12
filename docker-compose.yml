@@ -55,6 +55,24 @@ services:
       timeout: 5s
       retries: 20
 
+  # PostgreSQL + pgvector for the AI assistant (knowledge base, chat, memory).
+  pg:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: agent
+      POSTGRES_PASSWORD: agent
+      POSTGRES_DB: agent
+    ports:
+      - "5433:5432"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
   api:
     build:
       context: ./server
@@ -82,6 +100,17 @@ services:
       ADMIN_USER: "admin"
       ADMIN_PASSWORD: "admin123"
       ADMIN_SECRET: "change-me-admin-secret"
+      # AI assistant
+      AGENT_PG_DSN: "host=pg user=agent password=agent dbname=agent port=5432 sslmode=disable"
+      AGENT_LLM_BASE_URL: "https://api.deepseek.com/v1"
+      AGENT_LLM_API_KEY: ""
+      AGENT_LLM_MODEL: "deepseek-chat"
+      AGENT_EMBED_BASE_URL: ""
+      AGENT_EMBED_API_KEY: ""
+      AGENT_EMBED_MODEL: "text-embedding-3-small"
+      AGENT_EMBED_DIM: "1024"
+      AGENT_ADMIN_USER: "admin"
+      AGENT_ADMIN_PASS: "agent123"
     ports:
       - "8080:8080"
       - "1883:1883"
@@ -93,6 +122,8 @@ services:
       redis:
         condition: service_healthy
       s3:
+        condition: service_healthy
+      pg:
         condition: service_healthy
 
   worker:
@@ -111,9 +142,12 @@ services:
         condition: service_healthy
       s3:
         condition: service_healthy
+      pg:
+        condition: service_healthy
 
 volumes:
   mysql-data:
   redis-data:
   s3-data:
+  pg-data:
   api-data:
