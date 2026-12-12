@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../api/api_client.dart';
 import '../services/keep_alive_service.dart';
 import '../services/push_service.dart';
 import '../services/session_store.dart';
+import '../services/upgrade_service.dart';
+import '../widgets/upgrade_dialog.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -16,6 +19,7 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _keepAlive = false;
   bool _batteryIgnored = false;
   bool _busy = false;
+  bool _checking = false;
 
   @override
   void initState() {
@@ -52,6 +56,26 @@ class _SettingsPageState extends State<SettingsPage> {
       if (mounted) _snack('操作失败: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Manual update check triggered from Settings.
+  Future<void> _checkUpdate() async {
+    setState(() => _checking = true);
+    try {
+      final session = context.read<SessionStore>();
+      final api = context.read<ApiClient>();
+      final result = await UpgradeService(api.dio).check(session.baseUrl);
+      if (!mounted) return;
+      if (result == null) {
+        _snack('检查失败，请检查网络或服务器地址');
+      } else if (!result.hasUpdate) {
+        _snack('已是最新版本 ${result.currentVersion}');
+      } else {
+        await showUpgradeDialog(context, result);
+      }
+    } finally {
+      if (mounted) setState(() => _checking = false);
     }
   }
 
@@ -132,6 +156,13 @@ class _SettingsPageState extends State<SettingsPage> {
             subtitle: const Text('若没有声音，检查系统里「云录音」的通知是否被静音'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => context.read<PushService>().openNotificationSettings(),
+          ),
+          ListTile(
+            leading: const Icon(Icons.system_update_outlined),
+            title: const Text('检查更新'),
+            subtitle: const Text('检测是否有新版本并查看更新内容'),
+            trailing: _checking ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.chevron_right),
+            onTap: _checking ? null : _checkUpdate,
           ),
           const Divider(),
           const Padding(

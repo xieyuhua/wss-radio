@@ -35,6 +35,19 @@ button.ghost{background:#eef2ff;color:#4338ca;border:0;border-radius:8px;padding
 .toolitem .tname{color:#334155;font-weight:600;display:flex;justify-content:space-between;gap:10px}
 .toolitem .tprev{color:#64748b;white-space:pre-wrap;word-break:break-all;margin-top:2px}
 .stats{margin-top:8px;font-size:11px;color:#94a3b8;text-align:right}
+.bubble.md p{margin:0 0 8px}
+.bubble.md p:last-child{margin-bottom:0}
+.bubble.md h1,.bubble.md h2,.bubble.md h3,.bubble.md h4{margin:10px 0 6px;line-height:1.35}
+.bubble.md h1{font-size:18px}.bubble.md h2{font-size:16px}.bubble.md h3{font-size:15px}
+.bubble.md ul,.bubble.md ol{margin:4px 0 8px;padding-left:22px}
+.bubble.md li{margin:2px 0}
+.bubble.md code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12.5px}
+.bubble.md .mdpre{background:#f1f5f9;border-radius:8px;padding:10px;overflow:auto;margin:6px 0}
+.bubble.md .mdpre code{background:none;padding:0}
+.bubble.md blockquote{margin:6px 0;padding:4px 10px;border-left:3px solid #cbd5e1;background:#f8fafc;color:#475569}
+.bubble.md hr{border:0;border-top:1px solid #e5e7eb;margin:10px 0}
+.bubble.md a{color:#2563eb}
+.bubble.md table{font-size:12px}
 .planbox{margin-bottom:10px;border:1px solid #bfdbfe;background:#eff6ff;border-radius:10px;padding:12px;font-size:13px}
 .planbox .ptitle{font-weight:700;color:#1d4ed8;margin-bottom:6px}
 .planbox .psum{color:#334155;margin-bottom:8px}
@@ -313,6 +326,69 @@ function renderMsgs(){
   if (S.clarify) bindClarify();
 }
 
+// renderMd: minimal Markdown → HTML for assistant replies. Supports headings,
+// bold/italic, inline code, fenced code blocks, bullet/numbered lists, blockquote,
+// and simple pipe tables. Input is escaped first to stay XSS-safe.
+function renderMd(src){
+  var esc0 = esc(src);
+  var lines = esc0.split('\n');
+  var out = [], i = 0;
+  function inline(s){
+    s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
+    s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    s = s.replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>');
+    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    return s;
+  }
+  while (i < lines.length){
+    var line = lines[i];
+    // fenced code
+    if (/^```/.test(line)){
+      var code = []; i++;
+      while (i < lines.length && !/^```/.test(lines[i])) { code.push(lines[i]); i++; }
+      i++; out.push('<pre class="mdpre"><code>'+code.join('\n')+'</code></pre>'); continue;
+    }
+    // heading
+    var h = line.match(/^(#{1,4})\s+(.*)$/);
+    if (h){ var lv=h[1].length; out.push('<h'+lv+'>'+inline(h[2])+'</h'+lv+'>'); i++; continue; }
+    // hr
+    if (/^\s*---+\s*$/.test(line)){ out.push('<hr>'); i++; continue; }
+    // table
+    if (/^\s*\|.*\|\s*$/.test(line) && i+1 < lines.length && /^\s*\|[\s:\-|]+\|\s*$/.test(lines[i+1])){
+      var header = line.split('|').slice(1,-1).map(function(x){return x.trim();});
+      i += 2; var rows = [];
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])){
+        rows.push(lines[i].split('|').slice(1,-1).map(function(x){return x.trim();}));
+        i++;
+      }
+      var t = '<div class="tblwrap"><table><thead><tr>'+header.map(function(x){return '<th>'+inline(x)+'</th>';}).join('')+'</tr></thead><tbody>';
+      t += rows.map(function(r){return '<tr>'+r.map(function(c){return '<td>'+inline(c)+'</td>';}).join('')+'</tr>';}).join('');
+      t += '</tbody></table></div>'; out.push(t); continue;
+    }
+    // blockquote
+    if (/^\s*>\s?/.test(line)){
+      var q=[]; while (i<lines.length && /^\s*>\s?/.test(lines[i])){ q.push(lines[i].replace(/^\s*>\s?/,'')); i++; }
+      out.push('<blockquote>'+inline(q.join('<br>'))+'</blockquote>'); continue;
+    }
+    // lists
+    if (/^\s*([-*+]|\d+\.)\s+/.test(line)){
+      var ordered = /^\s*\d+\.\s+/.test(line);
+      var tag = ordered ? 'ol' : 'ul'; var items=[];
+      while (i<lines.length && /^\s*([-*+]|\d+\.)\s+/.test(lines[i])){
+        items.push('<li>'+inline(lines[i].replace(/^\s*([-*+]|\d+\.)\s+/,''))+'</li>'); i++;
+      }
+      out.push('<'+tag+'>'+items.join('')+'</'+tag+'>'); continue;
+    }
+    // blank
+    if (/^\s*$/.test(line)){ out.push(''); i++; continue; }
+    // paragraph (collect until blank/special)
+    var para=[line]; i++;
+    while (i<lines.length && !/^\s*$/.test(lines[i]) && !/^```/.test(lines[i]) && !/^#{1,4}\s/.test(lines[i]) && !/^\s*([-*+]|\d+\.)\s+/.test(lines[i]) && !/^\s*\|/.test(lines[i]) && !/^\s*>/.test(lines[i])) { para.push(lines[i]); i++; }
+    out.push('<p>'+inline(para.join('<br>'))+'</p>');
+  }
+  return out.join('\n');
+}
+
 function bubbleHtml(m, idx){
   var html = '<div class="msg '+(m.role==='user'?'user':'')+'"><div class="role">'+(m.role==='user'?'我':'助手')+'</div>';
   if (m.plan) html += planHtml(m.plan);
@@ -320,7 +396,7 @@ function bubbleHtml(m, idx){
     var open = (idx === S.msgs.length-1) ? ' open' : '';
     html += '<details class="think"'+open+'><summary>思考过程</summary><div class="body">'+esc(m.reasoning)+'</div></details>';
   }
-  if (m.content) html += '<div class="bubble">'+esc(m.content)+'</div>';
+  if (m.content) html += '<div class="bubble'+(m.role==='user'?' user-text':' md')+'">'+(m.role==='user'?esc(m.content):renderMd(m.content))+'</div>';
   if (m.attachments) html += renderAttachments(m.attachments, idx);
   // Tools are collapsed by default; footer shows total time + tokens.
   if (m.tools && m.tools.length) {

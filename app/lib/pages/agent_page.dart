@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -17,7 +18,7 @@ class _Msg {
   List<Map<String, dynamic>>? attachments;
   final List<Map<String, dynamic>> tools = [];
   Map<String, dynamic>? stats; // elapsed/tokens/tools from server
-  Map<String, dynamic>? plan;  // proposed execution plan
+  Map<String, dynamic>? plan; // proposed execution plan
 }
 
 class AgentPage extends StatefulWidget {
@@ -120,7 +121,8 @@ class _AgentPageState extends State<AgentPage> {
             );
             final att = m['attachments'] as String?;
             if (att != null && att.isNotEmpty) {
-              msg.attachments = (jsonDecode(att) as List).cast<Map<String, dynamic>>();
+              msg.attachments =
+                  (jsonDecode(att) as List).cast<Map<String, dynamic>>();
             }
             final plan = m['plan'] as String?;
             if (plan != null && plan.isNotEmpty) {
@@ -131,7 +133,8 @@ class _AgentPageState extends State<AgentPage> {
               msg.stats = (jsonDecode(stats) as Map).cast<String, dynamic>();
               final tools = msg.stats!['tools'];
               if (tools is List) {
-                msg.tools.addAll(tools.map((e) => (e as Map).cast<String, dynamic>()));
+                msg.tools.addAll(
+                    tools.map((e) => (e as Map).cast<String, dynamic>()));
               }
             }
             return msg;
@@ -152,7 +155,9 @@ class _AgentPageState extends State<AgentPage> {
 
   /// Runs one turn. When [planApproved] the server skips the plan gate.
   Future<void> _runTurn(String text,
-      {String? clarifyAnswer, bool planApproved = false, String extra = ''}) async {
+      {String? clarifyAnswer,
+      bool planApproved = false,
+      String extra = ''}) async {
     if (_streaming) return;
     (String, String)? pendingResume;
     final isClarify = clarifyAnswer != null && _clarify != null;
@@ -203,8 +208,9 @@ class _AgentPageState extends State<AgentPage> {
           case 'tool_result':
             final r = (ev.data['result'] as String? ?? '');
             final preview = r.length > 100 ? '${r.substring(0, 100)}…' : r;
-            final existing =
-                assistant.tools.where((t) => t['name'] == ev.data['name']).toList();
+            final existing = assistant.tools
+                .where((t) => t['name'] == ev.data['name'])
+                .toList();
             if (existing.isNotEmpty) {
               existing.first['preview'] = preview;
               existing.first['elapsed_ms'] = ev.data['elapsed_ms'];
@@ -225,7 +231,10 @@ class _AgentPageState extends State<AgentPage> {
       }
       final pending = pendingClarify;
       final plan = assistant.plan;
-      if (plan != null && plan['needs_input'] == true && !planApproved && mounted) {
+      if (plan != null &&
+          plan['needs_input'] == true &&
+          !planApproved &&
+          mounted) {
         if (assistant.content.isEmpty) {
           assistant.content = plan['summary'] as String? ?? '';
         }
@@ -272,7 +281,8 @@ class _AgentPageState extends State<AgentPage> {
   }
 
   void _snack(String msg) {
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
   @override
@@ -305,18 +315,26 @@ class _AgentPageState extends State<AgentPage> {
             icon: const Icon(Icons.history),
             onPressed: _showSessions,
           ),
-          IconButton(tooltip: '新会话', icon: const Icon(Icons.add_comment_outlined), onPressed: _newChat),
-          IconButton(tooltip: '模型配置', icon: const Icon(Icons.tune), onPressed: _openModelConfig),
+          IconButton(
+              tooltip: '新会话',
+              icon: const Icon(Icons.add_comment_outlined),
+              onPressed: _newChat),
+          IconButton(
+              tooltip: '模型配置',
+              icon: const Icon(Icons.tune),
+              onPressed: _openModelConfig),
         ],
       ),
       body: Column(
         children: [
           Expanded(
             child: _msgs.isEmpty
-                ? _EmptyView(hot: _hot, onPick: (q) {
-                    _input.text = q;
-                    _send();
-                  })
+                ? _EmptyView(
+                    hot: _hot,
+                    onPick: (q) {
+                      _input.text = q;
+                      _send();
+                    })
                 : ListView.builder(
                     controller: _scroll,
                     padding: const EdgeInsets.all(14),
@@ -347,8 +365,10 @@ class _AgentPageState extends State<AgentPage> {
                       decoration: InputDecoration(
                         hintText: '输入问题…',
                         isDense: true,
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12)),
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 12),
                       ),
                       onSubmitted: (_) => _send(),
                     ),
@@ -357,7 +377,10 @@ class _AgentPageState extends State<AgentPage> {
                   IconButton.filled(
                     onPressed: _streaming ? null : () => _send(),
                     icon: _streaming
-                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2))
                         : const Icon(Icons.send),
                   ),
                 ],
@@ -452,24 +475,31 @@ class _LoginViewState extends State<_LoginView> {
               const SizedBox(height: 12),
               TextField(
                 controller: _u,
-                decoration: const InputDecoration(labelText: '用户名', border: OutlineInputBorder()),
+                decoration: const InputDecoration(
+                    labelText: '用户名', border: OutlineInputBorder()),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: _p,
                 obscureText: true,
-                decoration: const InputDecoration(labelText: '密码', border: OutlineInputBorder()),
+                decoration: const InputDecoration(
+                    labelText: '密码', border: OutlineInputBorder()),
                 onSubmitted: (_) => _submit(),
               ),
               if (widget.error != null) ...[
                 const SizedBox(height: 10),
-                Text(widget.error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                Text(widget.error!,
+                    style:
+                        TextStyle(color: Theme.of(context).colorScheme.error)),
               ],
               const SizedBox(height: 18),
               FilledButton(
                 onPressed: _busy ? null : _submit,
                 child: _busy
-                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2))
                     : const Text('登录'),
               ),
             ],
@@ -518,6 +548,44 @@ class _EmptyView extends StatelessWidget {
   }
 }
 
+/// Compact Markdown style tuned for chat bubbles.
+MarkdownStyleSheet _mdStyle(BuildContext context) {
+  const base = TextStyle(fontSize: 14, height: 1.55, color: Colors.black87);
+  return MarkdownStyleSheet(
+    p: base,
+    h1: base.copyWith(fontSize: 19, fontWeight: FontWeight.bold, height: 1.4),
+    h2: base.copyWith(fontSize: 17, fontWeight: FontWeight.bold, height: 1.4),
+    h3: base.copyWith(fontSize: 15.5, fontWeight: FontWeight.w600),
+    listBullet: base,
+    strong: base.copyWith(fontWeight: FontWeight.bold),
+    em: base.copyWith(fontStyle: FontStyle.italic),
+    blockquote: base.copyWith(color: Colors.black54),
+    blockquoteDecoration: const BoxDecoration(
+      color: Color(0xFFF8FAFC),
+      border: Border(left: BorderSide(color: Color(0xFFCBD5E1), width: 3)),
+    ),
+    code: const TextStyle(
+      fontFamily: 'monospace',
+      fontSize: 12.5,
+      backgroundColor: Color(0xFFF1F5F9),
+      color: Color(0xFF0F172A),
+    ),
+    codeblockDecoration: BoxDecoration(
+      color: const Color(0xFFF1F5F9),
+      borderRadius: BorderRadius.circular(8),
+    ),
+    codeblockPadding: const EdgeInsets.all(10),
+    tableHead: base.copyWith(fontWeight: FontWeight.bold, fontSize: 12.5),
+    tableBody: base.copyWith(fontSize: 12.5),
+    tableBorder: TableBorder.all(color: const Color(0xFFE5E7EB), width: 1),
+    horizontalRuleDecoration: const BoxDecoration(
+      border: Border(top: BorderSide(color: Color(0xFFE5E7EB))),
+    ),
+    blockSpacing: 8,
+    listIndent: 18,
+  );
+}
+
 class _Bubble extends StatelessWidget {
   const _Bubble({required this.msg});
   final _Msg msg;
@@ -526,45 +594,55 @@ class _Bubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final isUser = msg.role == 'user';
     final primary = Theme.of(context).colorScheme.primary;
-    return Align(
-      alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.86),
-        margin: const EdgeInsets.symmetric(vertical: 5),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: isUser ? primary : Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 8)],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (msg.reasoning.isNotEmpty)
-              Theme(
-                data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-                child: ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  childrenPadding: EdgeInsets.zero,
-                  dense: true,
-                  title: const Text('思考过程', style: TextStyle(fontSize: 12, color: Colors.indigo)),
-                  children: [
-                    Text(msg.reasoning, style: const TextStyle(fontSize: 12, color: Colors.black54)),
-                  ],
-                ),
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.symmetric(vertical: 5),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: isUser ? primary : Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 8)
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (msg.reasoning.isNotEmpty)
+            Theme(
+              data:
+                  Theme.of(context).copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                childrenPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('思考过程',
+                    style: TextStyle(fontSize: 12, color: Colors.indigo)),
+                children: [
+                  Text(msg.reasoning,
+                      style:
+                          const TextStyle(fontSize: 12, color: Colors.black54)),
+                ],
               ),
-            if (msg.plan != null) _PlanBox(plan: msg.plan!),
-            if (msg.content.isNotEmpty)
-              SelectableText(
-                msg.content,
-                style: TextStyle(fontSize: 14, height: 1.5, color: isUser ? Colors.white : Colors.black87),
-              ),
-            if (msg.attachments != null) _Attachments(atts: msg.attachments!),
-            // Tools collapsed by default; footer shows time + tokens.
-            if (msg.tools.isNotEmpty) _ToolPanel(tools: msg.tools),
-            if (msg.stats != null) _StatsLine(stats: msg.stats!),
-          ],
-        ),
+            ),
+          if (msg.plan != null) _PlanBox(plan: msg.plan!),
+          if (msg.content.isNotEmpty)
+            isUser
+                ? SelectableText(
+                    msg.content,
+                    style: const TextStyle(
+                        fontSize: 14, height: 1.5, color: Colors.white),
+                  )
+                : MarkdownBody(
+                    data: msg.content,
+                    selectable: true,
+                    styleSheet: _mdStyle(context),
+                  ),
+          if (msg.attachments != null) _Attachments(atts: msg.attachments!),
+          // Tools collapsed by default; footer shows time + tokens.
+          if (msg.tools.isNotEmpty) _ToolPanel(tools: msg.tools),
+          if (msg.stats != null) _StatsLine(stats: msg.stats!),
+        ],
       ),
     );
   }
@@ -590,15 +668,25 @@ class _Attachments extends StatelessWidget {
               headingRowHeight: 34,
               dataRowMinHeight: 30,
               dataRowMaxHeight: 34,
-              columns: cols.map((c) => DataColumn(label: Text(c, style: const TextStyle(fontSize: 12)))).toList(),
-              rows: rows.take(12).map((r) => DataRow(
-                    cells: r.map((c) => DataCell(Text('$c', style: const TextStyle(fontSize: 12)))).toList(),
-                  )).toList(),
+              columns: cols
+                  .map((c) => DataColumn(
+                      label: Text(c, style: const TextStyle(fontSize: 12))))
+                  .toList(),
+              rows: rows
+                  .take(12)
+                  .map((r) => DataRow(
+                        cells: r
+                            .map((c) => DataCell(Text('$c',
+                                style: const TextStyle(fontSize: 12))))
+                            .toList(),
+                      ))
+                  .toList(),
             ),
           ),
         ));
         if (rows.length > 12) {
-          widgets.add(Text('共 ${rows.length} 行，仅显示前 12 行', style: const TextStyle(fontSize: 11, color: Colors.grey)));
+          widgets.add(Text('共 ${rows.length} 行，仅显示前 12 行',
+              style: const TextStyle(fontSize: 11, color: Colors.grey)));
         }
       } else if (a['kind'] == 'sources') {
         final items = (a['items'] as List).cast<Map>();
@@ -607,19 +695,26 @@ class _Attachments extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('引用来源', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey)),
-              ...items.map((s) => Text('· ${s['title']}', style: const TextStyle(fontSize: 11, color: Colors.grey))),
+              const Text('引用来源',
+                  style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.grey)),
+              ...items.map((s) => Text('· ${s['title']}',
+                  style: const TextStyle(fontSize: 11, color: Colors.grey))),
             ],
           ),
         ));
       } else if (a['kind'] == 'chart') {
         widgets.add(const Padding(
           padding: EdgeInsets.only(top: 6),
-          child: Text('（图表请在 Web 控制台查看）', style: TextStyle(fontSize: 11, color: Colors.grey)),
+          child: Text('（图表请在 Web 控制台查看）',
+              style: TextStyle(fontSize: 11, color: Colors.grey)),
         ));
       }
     }
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: widgets);
+    return Column(
+        crossAxisAlignment: CrossAxisAlignment.start, children: widgets);
   }
 }
 
@@ -659,13 +754,20 @@ class _ModelConfigDialog extends StatefulWidget {
 }
 
 class _ModelConfigDialogState extends State<_ModelConfigDialog> {
-  late final TextEditingController _base = TextEditingController(text: '${widget.initial['base_url'] ?? ''}');
-  late final TextEditingController _model = TextEditingController(text: '${widget.initial['model'] ?? ''}');
-  late final TextEditingController _key = TextEditingController(text: '${widget.initial['api_key'] ?? ''}');
-  late final TextEditingController _ebase = TextEditingController(text: '${widget.initial['embed_base_url'] ?? ''}');
-  late final TextEditingController _emodel = TextEditingController(text: '${widget.initial['embed_model'] ?? ''}');
-  late final TextEditingController _ekey = TextEditingController(text: '${widget.initial['embed_api_key'] ?? ''}');
-  late final TextEditingController _edim = TextEditingController(text: '${widget.initial['embed_dim'] ?? 1024}');
+  late final TextEditingController _base =
+      TextEditingController(text: '${widget.initial['base_url'] ?? ''}');
+  late final TextEditingController _model =
+      TextEditingController(text: '${widget.initial['model'] ?? ''}');
+  late final TextEditingController _key =
+      TextEditingController(text: '${widget.initial['api_key'] ?? ''}');
+  late final TextEditingController _ebase =
+      TextEditingController(text: '${widget.initial['embed_base_url'] ?? ''}');
+  late final TextEditingController _emodel =
+      TextEditingController(text: '${widget.initial['embed_model'] ?? ''}');
+  late final TextEditingController _ekey =
+      TextEditingController(text: '${widget.initial['embed_api_key'] ?? ''}');
+  late final TextEditingController _edim =
+      TextEditingController(text: '${widget.initial['embed_dim'] ?? 1024}');
   String _status = '';
   bool _busy = false;
 
@@ -688,7 +790,10 @@ class _ModelConfigDialogState extends State<_ModelConfigDialog> {
       };
 
   Future<void> _save() async {
-    setState(() { _busy = true; _status = '保存中…'; });
+    setState(() {
+      _busy = true;
+      _status = '保存中…';
+    });
     try {
       await widget.svc.saveLLM(_collect());
       if (mounted) Navigator.of(context).pop(true);
@@ -700,10 +805,14 @@ class _ModelConfigDialogState extends State<_ModelConfigDialog> {
   }
 
   Future<void> _test() async {
-    setState(() { _busy = true; _status = '测试中…'; });
+    setState(() {
+      _busy = true;
+      _status = '测试中…';
+    });
     try {
       final r = await widget.svc.testLLM(_collect());
-      final chat = r['chat_ok'] == true ? '对话 OK' : '对话失败 ${r['chat_error'] ?? ''}';
+      final chat =
+          r['chat_ok'] == true ? '对话 OK' : '对话失败 ${r['chat_error'] ?? ''}';
       final embed = (r['embed_ok'] == true)
           ? ' · 向量 OK'
           : (r['embed_error'] != null ? ' · 向量失败 ${r['embed_error']}' : '');
@@ -715,12 +824,16 @@ class _ModelConfigDialogState extends State<_ModelConfigDialog> {
     }
   }
 
-  Widget _field(TextEditingController c, String label, {bool secret = false}) => Padding(
+  Widget _field(TextEditingController c, String label, {bool secret = false}) =>
+      Padding(
         padding: const EdgeInsets.only(bottom: 10),
         child: TextField(
           controller: c,
           obscureText: secret,
-          decoration: InputDecoration(labelText: label, isDense: true, border: const OutlineInputBorder()),
+          decoration: InputDecoration(
+              labelText: label,
+              isDense: true,
+              border: const OutlineInputBorder()),
         ),
       );
 
@@ -744,14 +857,18 @@ class _ModelConfigDialogState extends State<_ModelConfigDialog> {
               if (_status.isNotEmpty)
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: Text(_status, style: const TextStyle(fontSize: 12, color: Colors.blueGrey)),
+                  child: Text(_status,
+                      style: const TextStyle(
+                          fontSize: 12, color: Colors.blueGrey)),
                 ),
             ],
           ),
         ),
       ),
       actions: [
-        TextButton(onPressed: _busy ? null : () => Navigator.pop(context, false), child: const Text('取消')),
+        TextButton(
+            onPressed: _busy ? null : () => Navigator.pop(context, false),
+            child: const Text('取消')),
         TextButton(onPressed: _busy ? null : _test, child: const Text('测试')),
         FilledButton(onPressed: _busy ? null : _save, child: const Text('保存')),
       ],
@@ -802,7 +919,9 @@ class _ClarifyDialogState extends State<_ClarifyDialog> {
         return _single ?? _text.text.trim();
       case 'multiple':
         final parts = [..._multi];
-        if (_allowCustom && _text.text.trim().isNotEmpty) parts.add(_text.text.trim());
+        if (_allowCustom && _text.text.trim().isNotEmpty) {
+          parts.add(_text.text.trim());
+        }
         return parts.join('、');
       case 'text':
         return _text.text.trim();
@@ -834,7 +953,8 @@ class _ClarifyDialogState extends State<_ClarifyDialog> {
             if (_allowCustom)
               TextField(
                 controller: _text,
-                decoration: const InputDecoration(hintText: '或自定义输入', isDense: true),
+                decoration:
+                    const InputDecoration(hintText: '或自定义输入', isDense: true),
               ),
           ],
         );
@@ -859,7 +979,8 @@ class _ClarifyDialogState extends State<_ClarifyDialog> {
             if (_allowCustom)
               TextField(
                 controller: _text,
-                decoration: const InputDecoration(hintText: '补充其他（可选）', isDense: true),
+                decoration:
+                    const InputDecoration(hintText: '补充其他（可选）', isDense: true),
               ),
           ],
         );
@@ -908,10 +1029,14 @@ class _ClarifyDialogState extends State<_ClarifyDialog> {
       ),
       actions: type == 'confirm'
           ? [
-              TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
+              TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('取消')),
             ]
           : [
-              TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
+              TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('取消')),
               FilledButton(
                 onPressed: () {
                   final v = _collect();
@@ -1054,7 +1179,8 @@ class _PlanDialogState extends State<_PlanDialog> {
               if (needs) ...[
                 const Divider(height: 22),
                 Text((pl['question'] as String?) ?? '请补充条件',
-                    style: const TextStyle(fontSize: 13, color: Colors.deepOrange)),
+                    style: const TextStyle(
+                        fontSize: 13, color: Colors.deepOrange)),
                 const SizedBox(height: 8),
                 input,
               ],
@@ -1068,7 +1194,8 @@ class _PlanDialogState extends State<_PlanDialog> {
           child: const Text('取消'),
         ),
         FilledButton(
-          onPressed: () => Navigator.pop(context, _PlanResult(approved: true, extra: _extra())),
+          onPressed: () => Navigator.pop(
+              context, _PlanResult(approved: true, extra: _extra())),
           child: Text(needs ? '确认并执行' : '开始执行'),
         ),
       ],
@@ -1095,25 +1222,31 @@ class _PlanBox extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text('执行计划',
-              style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1D4ED8), fontSize: 13)),
+              style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF1D4ED8),
+                  fontSize: 13)),
           if ((plan['summary'] as String?)?.isNotEmpty == true)
             Padding(
               padding: const EdgeInsets.only(top: 4),
-              child: Text(plan['summary'] as String, style: const TextStyle(fontSize: 12.5)),
+              child: Text(plan['summary'] as String,
+                  style: const TextStyle(fontSize: 12.5)),
             ),
           ...steps.asMap().entries.map((e) {
             final s = (e.value as Map).cast<String, dynamic>();
             return Padding(
               padding: const EdgeInsets.only(top: 3),
               child: Text('${e.key + 1}. ${s['step']}',
-                  style: const TextStyle(fontSize: 12.5, color: Color(0xFF374151))),
+                  style: const TextStyle(
+                      fontSize: 12.5, color: Color(0xFF374151))),
             );
           }),
           if (plan['needs_input'] == true)
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text('需要确认：${plan['question'] ?? ''}',
-                  style: const TextStyle(fontSize: 12, color: Color(0xFF92400E))),
+                  style:
+                      const TextStyle(fontSize: 12, color: Color(0xFF92400E))),
             ),
         ],
       ),
@@ -1127,7 +1260,8 @@ class _ToolPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final totalMs = tools.fold<int>(0, (a, t) => a + ((t['elapsed_ms'] as num?)?.toInt() ?? 0));
+    final totalMs = tools.fold<int>(
+        0, (a, t) => a + ((t['elapsed_ms'] as num?)?.toInt() ?? 0));
     return Container(
       margin: const EdgeInsets.only(top: 8),
       decoration: BoxDecoration(
@@ -1155,13 +1289,18 @@ class _ToolPanel extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text('工具 ${t['name']}',
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                          style: const TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w600)),
                       if (ms != null)
-                        Text('${ms}ms', style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                        Text('${ms}ms',
+                            style: const TextStyle(
+                                fontSize: 11, color: Colors.grey)),
                     ],
                   ),
                   if (preview != null)
-                    Text('$preview', style: const TextStyle(fontSize: 11, color: Color(0xFF64748B))),
+                    Text('$preview',
+                        style: const TextStyle(
+                            fontSize: 11, color: Color(0xFF64748B))),
                 ],
               ),
             );
@@ -1170,6 +1309,26 @@ class _ToolPanel extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Formats token counts with thousands separators (1234 -> 1,234).
+String _fmtNum(int n) {
+  final s = n.abs().toString();
+  final buf = StringBuffer();
+  for (var i = 0; i < s.length; i++) {
+    if (i > 0 && (s.length - i) % 3 == 0) buf.write(',');
+    buf.write(s[i]);
+  }
+  return (n < 0 ? '-' : '') + buf.toString();
+}
+
+/// Formats a duration compactly: 850ms / 3.9s / 1m 12s.
+String _fmtDuration(int ms) {
+  if (ms < 1000) return '${ms}ms';
+  if (ms < 60000) return '${(ms / 1000).toStringAsFixed(1)}s';
+  final m = ms ~/ 60000;
+  final s = (ms % 60000) ~/ 1000;
+  return '${m}m ${s}s';
 }
 
 class _StatsLine extends StatelessWidget {
@@ -1182,10 +1341,10 @@ class _StatsLine extends StatelessWidget {
     final total = (stats['total_tokens'] as num?)?.toInt() ?? 0;
     final prompt = (stats['prompt_tokens'] as num?)?.toInt() ?? 0;
     final completion = (stats['completion_tokens'] as num?)?.toInt() ?? 0;
-    final t = ms < 1000 ? '${ms}ms' : '${(ms / 1000).toStringAsFixed(1)}s';
     return Padding(
       padding: const EdgeInsets.only(top: 6),
-      child: Text('耗时 $t · token $total（输入 $prompt / 输出 $completion）',
+      child: Text(
+          '耗时 ${_fmtDuration(ms)}  ·  token ${_fmtNum(total)}（输入 ${_fmtNum(prompt)} / 输出 ${_fmtNum(completion)}）',
           style: const TextStyle(fontSize: 10.5, color: Color(0xFF94A3B8))),
     );
   }
