@@ -56,7 +56,7 @@ class _LoginPageState extends State<LoginPage> {
               children: [
                 Icon(Icons.mic_rounded, size: 64, color: Theme.of(context).colorScheme.primary),
                 const SizedBox(height: 12),
-                Text('云录音',
+                Text('百宝阁',
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold)),
                 const SizedBox(height: 4),

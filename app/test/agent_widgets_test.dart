@@ -51,12 +51,7 @@ void main() {
                 isScrollControlled: true,
                 builder: (_) => ComposerSheet(
                   roleKey: 'analyst',
-                  models: const [
-                    {'id': 1, 'name': 'qwen3'},
-                  ],
-                  profileId: 1,
                   onRoleChanged: (_) {},
-                  onModelChanged: (_) {},
                 ),
               ),
               child: const Text('open'),

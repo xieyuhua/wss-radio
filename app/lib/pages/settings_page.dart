@@ -153,7 +153,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ListTile(
             leading: const Icon(Icons.notifications_active_outlined),
             title: const Text('通知设置'),
-            subtitle: const Text('若没有声音，检查系统里「云录音」的通知是否被静音'),
+            subtitle: const Text('若没有声音，检查系统里「百宝阁」的通知是否被静音'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => context.read<PushService>().openNotificationSettings(),
           ),

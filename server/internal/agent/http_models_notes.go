@@ -16,6 +16,18 @@ func (h *HTTPHandler) listModels(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"items": h.provider.Profiles(c.GetString("role"))})
 }
 
+// remoteModels lists model names actually served by the upstream provider, so
+// the app can offer a concrete model choice rather than only saved profiles.
+func (h *HTTPHandler) remoteModels(c *gin.Context) {
+	profileID, _ := strconv.ParseUint(c.Query("profile_id"), 10, 64)
+	names, err := h.provider.RemoteModels(c.Request.Context(), profileID, c.Query("upstream"))
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": names})
+}
+
 type modelReq struct {
 	ID           uint64 `json:"id"`
 	Name         string `json:"name"`

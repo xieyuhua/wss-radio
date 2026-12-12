@@ -71,7 +71,7 @@ class WssRadioApp extends StatelessWidget {
         ),
       ],
       child: MaterialApp(
-        title: '云录音',
+        title: '百宝阁',
         debugShowCheckedModeBanner: false,
         theme: ThemeData(
           colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF3B6EF5)),

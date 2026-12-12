@@ -1,4 +1,4 @@
-# 云录音 App (Flutter)
+# 百宝阁 App (Flutter)
 
 配套服务端：`../server`。使用说明见仓库根目录的 README。
 

@@ -47,7 +47,7 @@ class KeepAliveService {
     }
     await FlutterForegroundTask.startService(
       serviceId: 1001,
-      notificationTitle: recording ? '正在录音' : '云录音正在运行',
+      notificationTitle: recording ? '正在录音' : '百宝阁正在运行',
       notificationText: recording ? '正在录音并实时上传' : '录音上传与消息推送保持连接',
       callback: keepAliveCallback,
     );
@@ -91,7 +91,7 @@ class KeepAliveService {
     if (!await FlutterForegroundTask.isRunningService) return;
     if (await isUserEnabled()) {
       await FlutterForegroundTask.updateService(
-        notificationTitle: '云录音正在运行',
+        notificationTitle: '百宝阁正在运行',
         notificationText: '录音上传与消息推送保持连接',
       );
       return;

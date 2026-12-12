@@ -18,7 +18,10 @@ func (h *HTTPHandler) chat(c *gin.Context) {
 		ClarifyAnswer string           `json:"clarify_answer"`
 		PlanApproved  bool             `json:"plan_approved"`
 		ProfileID     uint64           `json:"profile_id"`
-		Files         []FileAttachment `json:"files"`
+		// Model overrides the profile's model when the user picks an upstream
+		// model directly (e.g. "DeepSeek-V3" listed by /models).
+		Model string           `json:"model"`
+		Files []FileAttachment `json:"files"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil ||
 		(strings.TrimSpace(req.Input) == "" && len(req.Files) == 0) {
@@ -41,7 +44,14 @@ func (h *HTTPHandler) chat(c *gin.Context) {
 	}
 	flusher.Flush()
 
-	runner := NewRunner(h.store, h.provider.ForProfile(req.ProfileID), h.kb, h.ds, h.mcp)
+	llm := h.provider.ForProfile(req.ProfileID)
+	if m := strings.TrimSpace(req.Model); m != "" {
+		// Keep the provider/credentials, swap only the model name.
+		cfg := llm.Config()
+		cfg.Model = m
+		llm = NewLLM(cfg)
+	}
+	runner := NewRunner(h.store, llm, h.kb, h.ds, h.mcp)
 	emit := func(ev Event) error {
 		b, err := json.Marshal(ev)
 		if err != nil {

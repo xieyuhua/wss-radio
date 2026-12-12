@@ -36,24 +36,18 @@ AgentRole? agentRoleOf(String key) {
 
 String agentRoleName(String key) => agentRoleOf(key)?.name ?? '智能助手';
 
-/// Bottom sheet opened from the leftmost pill above the composer. Merges
-/// expert role and model selection into one panel, mirroring Yuanbao. Session
-/// creation/history moved to the top bar (right "new" and left drawer menu).
+/// Bottom sheet opened from the expert pill above the composer. Only chooses
+/// the expert persona; the model is switched from its own pill in the bar.
+/// Session creation/history live in the top bar (right "new" and left drawer).
 class ComposerSheet extends StatefulWidget {
   const ComposerSheet({
     super.key,
     required this.roleKey,
-    required this.models,
-    required this.profileId,
     required this.onRoleChanged,
-    required this.onModelChanged,
   });
 
   final String roleKey;
-  final List<Map<String, dynamic>> models;
-  final int profileId;
   final ValueChanged<String> onRoleChanged;
-  final ValueChanged<int> onModelChanged;
 
   @override
   State<ComposerSheet> createState() => _ComposerSheetState();
@@ -61,7 +55,6 @@ class ComposerSheet extends StatefulWidget {
 
 class _ComposerSheetState extends State<ComposerSheet> {
   late String _role = widget.roleKey;
-  late int _profile = widget.profileId;
 
   @override
   Widget build(BuildContext context) {
@@ -78,35 +71,6 @@ class _ComposerSheetState extends State<ComposerSheet> {
             _sectionTitle('选择专家'),
             const SizedBox(height: 8),
             ...agentRoles.map((r) => _expertCard(r, primary)),
-            const SizedBox(height: 18),
-            _sectionTitle('模型'),
-            const SizedBox(height: 8),
-            if (widget.models.isEmpty)
-              Text('暂无可用模型',
-                  style:
-                      TextStyle(fontSize: 12.5, color: Colors.grey.shade600))
-            else
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: widget.models.map((m) {
-                  final id = (m['id'] as num).toInt();
-                  return ChoiceChip(
-                    avatar: Icon(Icons.memory,
-                        size: 16,
-                        color: _profile == id
-                            ? primary
-                            : const Color(0xFF64748B)),
-                    label: Text('${m['name']}'),
-                    selected: _profile == id,
-                    showCheckmark: false,
-                    onSelected: (_) {
-                      setState(() => _profile = id);
-                      widget.onModelChanged(id);
-                    },
-                  );
-                }).toList(),
-              ),
           ],
         ),
       ),

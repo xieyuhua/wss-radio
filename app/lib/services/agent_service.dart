@@ -45,9 +45,25 @@ class AgentService extends ChangeNotifier {
     await _dio.delete('/api/agent/sessions', options: Options(headers: _auth));
   }
 
-  Future<List<Map<String, dynamic>>> sessions() async {
-    final resp = await _dio.get('/api/agent/sessions', options: Options(headers: _auth));
-    return (resp.data['items'] as List).cast<Map<String, dynamic>>();
+  /// Loads a page of the user's sessions (newest first). Pass [offset] from a
+  /// previous page's `nextOffset` to fetch older sessions.
+  Future<
+      ({
+        List<Map<String, dynamic>> items,
+        bool hasMore,
+        int nextOffset,
+      })> sessions({int limit = 20, int offset = 0}) async {
+    final resp = await _dio.get(
+      '/api/agent/sessions',
+      queryParameters: {'limit': limit, if (offset > 0) 'offset': offset},
+      options: Options(headers: _auth),
+    );
+    final data = resp.data as Map<String, dynamic>;
+    return (
+      items: (data['items'] as List).cast<Map<String, dynamic>>(),
+      hasMore: data['has_more'] == true,
+      nextOffset: (data['next_offset'] as num?)?.toInt() ?? 0,
+    );
   }
 
   Future<int> createSession(String roleKey) async {
@@ -128,6 +144,22 @@ class AgentService extends ChangeNotifier {
   Future<List<Map<String, dynamic>>> models() async {
     final resp = await _dio.get('/api/agent/models', options: Options(headers: _auth));
     return (resp.data['items'] as List).cast<Map<String, dynamic>>();
+  }
+
+  /// Lists model names actually served by the upstream provider (falls back to
+  /// an empty list on error so the UI can still show saved profiles).
+  Future<List<String>> remoteModels({int profileId = 0}) async {
+    try {
+      final resp = await _dio.get(
+        '/api/agent/models/remote',
+        queryParameters: {if (profileId > 0) 'profile_id': profileId},
+        options: Options(
+            headers: _auth, receiveTimeout: const Duration(seconds: 20)),
+      );
+      return (resp.data['items'] as List).map((e) => '$e').toList();
+    } catch (_) {
+      return const [];
+    }
   }
 
   Future<void> saveModel(Map<String, dynamic> m) async {
@@ -213,6 +245,7 @@ class AgentService extends ChangeNotifier {
     String clarifyAnswer = '',
     bool planApproved = false,
     int profileId = 0,
+    String model = '',
     List<Map<String, dynamic>> files = const [],
   }) async* {
     final response = await _dio.post<ResponseBody>(
@@ -224,6 +257,7 @@ class AgentService extends ChangeNotifier {
         'clarify_answer': clarifyAnswer,
         'plan_approved': planApproved,
         'profile_id': profileId,
+        if (model.isNotEmpty) 'model': model,
         if (files.isNotEmpty) 'files': files,
       },
       options: Options(

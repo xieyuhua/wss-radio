@@ -8,9 +8,27 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// listSessions returns a page of the user's sessions, newest first. Without
+// offset the first page is returned; callers pass next_offset for more.
+// Each item carries a preview and message count for the history list.
 func (h *HTTPHandler) listSessions(c *gin.Context) {
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "20"))
+	if limit <= 0 || limit > 100 {
+		limit = 20
+	}
+	offset, _ := strconv.Atoi(c.DefaultQuery("offset", "0"))
+	if offset < 0 {
+		offset = 0
+	}
+
 	var sessions []ChatSession
-	h.store.DB.Where("user_id = ?", uid(c)).Order("updated_at DESC").Limit(100).Find(&sessions)
+	h.store.DB.Where("user_id = ?", uid(c)).
+		Order("updated_at DESC").Offset(offset).Limit(limit + 1).Find(&sessions)
+
+	hasMore := len(sessions) > limit
+	if hasMore {
+		sessions = sessions[:limit]
+	}
 
 	items := make([]SessionListItem, 0, len(sessions))
 	for _, s := range sessions {
@@ -28,7 +46,9 @@ func (h *HTTPHandler) listSessions(c *gin.Context) {
 		}
 		items = append(items, item)
 	}
-	c.JSON(http.StatusOK, gin.H{"items": items})
+	c.JSON(http.StatusOK, gin.H{
+		"items": items, "has_more": hasMore, "next_offset": offset + len(items),
+	})
 }
 
 func (h *HTTPHandler) createSession(c *gin.Context) {

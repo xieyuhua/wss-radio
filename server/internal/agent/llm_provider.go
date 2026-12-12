@@ -2,6 +2,12 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -100,6 +106,84 @@ func (p *LLMProvider) Profiles(roleKey string) []map[string]any {
 		})
 	}
 	return out
+}
+
+// RemoteModels queries an OpenAI-compatible /models endpoint so the UI can
+// offer every model the configured provider actually serves. A profile ID
+// selects that profile's provider, or its saved upstream override.
+func (p *LLMProvider) RemoteModels(ctx context.Context, profileID uint64, upstream string) ([]string, error) {
+	cfg := p.ForProfile(profileID).Config()
+	// When the profile only stores a model name, fall back to the default
+	// provider (or the explicit upstream passed by the client for auto-profies).
+	if profileID > 0 {
+		var mp ModelProfile
+		if err := p.store.DB.First(&mp, profileID).Error; err == nil {
+			if mp.BaseURL == "" {
+				def := p.Current()
+				cfg.BaseURL, cfg.APIKey = def.BaseURL, def.APIKey
+			}
+		}
+	}
+	if strings.TrimSpace(upstream) != "" {
+		cfg.BaseURL = upstream
+	}
+	if strings.TrimSpace(cfg.BaseURL) == "" {
+		return nil, fmt.Errorf("未配置 Base URL")
+	}
+	url := strings.TrimRight(cfg.BaseURL, "/") + "/models"
+	reqCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("模型列表返回 %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	// OpenAI shape: {"data":[{"id":"..."}]}. Some providers return a bare array
+	// or {"models":[...]} (Ollama); accept all three.
+	var openai struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+		Models []struct {
+			Name string `json:"name"`
+			ID   string `json:"id"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(raw, &openai); err != nil {
+		return nil, fmt.Errorf("模型列表解析失败: %w", err)
+	}
+	var names []string
+	seen := map[string]bool{}
+	add := func(s string) {
+		if s == "" || seen[s] {
+			return
+		}
+		seen[s] = true
+		names = append(names, s)
+	}
+	for _, m := range openai.Data {
+		add(m.ID)
+	}
+	for _, m := range openai.Models {
+		if m.ID != "" {
+			add(m.ID)
+		} else {
+			add(m.Name)
+		}
+	}
+	sort.Strings(names)
+	return names, nil
 }
 
 // Setting returns the DB-backed setting for the console.

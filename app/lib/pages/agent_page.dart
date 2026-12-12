@@ -35,11 +35,22 @@ class _AgentPageState extends State<AgentPage> {
   String? _error;
   List<String> _hot = [];
   List<Map<String, dynamic>> _sessions = [];
+  // Session list paging (history drawer).
+  bool _sessionsHasMore = false;
+  bool _loadingMoreSessions = false;
+  int _sessionsOffset = 0;
   final List<Msg> _msgs = [];
   int _sessionId = 0;
   String _roleKey = 'analyst';
+  // The model profile is still tracked (default 0) but the user now picks a
+  // concrete upstream model; keep it non-final for future profile switching.
+  // ignore: prefer_final_fields
   int _profileId = 0;
+  // Upstream model name chosen from the provider's /models list (empty = use
+  // the selected profile's configured model).
+  String _modelName = '';
   List<Map<String, dynamic>> _models = const [];
+  bool _loadingModels = false;
   bool _streaming = false;
   // True while a history session's messages are loading.
   bool _openingSession = false;
@@ -101,11 +112,34 @@ class _AgentPageState extends State<AgentPage> {
       _svc.models(),
     ]);
     if (!mounted) return;
+    final page = results[1] as ({bool hasMore, List<Map<String, dynamic>> items, int nextOffset});
     setState(() {
       _hot = results[0] as List<String>;
-      _sessions = results[1] as List<Map<String, dynamic>>;
+      _sessions = page.items;
+      _sessionsHasMore = page.hasMore;
+      _sessionsOffset = page.nextOffset;
       _models = results[2] as List<Map<String, dynamic>>;
     });
+  }
+
+  /// Appends the next page of sessions (used by the history drawer's
+  /// "load more" action).
+  Future<void> _loadMoreSessions() async {
+    if (_loadingMoreSessions || !_sessionsHasMore) return;
+    setState(() => _loadingMoreSessions = true);
+    try {
+      final page = await _svc.sessions(offset: _sessionsOffset);
+      if (!mounted) return;
+      setState(() {
+        _sessions = [..._sessions, ...page.items];
+        _sessionsHasMore = page.hasMore;
+        _sessionsOffset = page.nextOffset;
+      });
+    } catch (e) {
+      _snack('加载会话失败: $e');
+    } finally {
+      if (mounted) setState(() => _loadingMoreSessions = false);
+    }
   }
 
   Future<void> _login(String username, String password) async {
@@ -405,6 +439,7 @@ class _AgentPageState extends State<AgentPage> {
         clarifyAnswer: isClarify ? clarifyAnswer : '',
         planApproved: planApproved,
         profileId: _profileId,
+        model: _modelName,
         files: files,
       )) {
         if (!mounted) continue;
@@ -730,6 +765,103 @@ class _AgentPageState extends State<AgentPage> {
     );
   }
 
+  /// Loads the model names the current provider actually serves, then shows
+  /// the picker. Choosing one sets both the profile and the concrete model.
+  Future<void> _showModelPicker() async {
+    if (_loadingModels) return;
+    setState(() => _loadingModels = true);
+    final names = await _svc.remoteModels(profileId: _profileId);
+    if (!mounted) return;
+    setState(() => _loadingModels = false);
+
+    showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) {
+        final primary = Theme.of(context).colorScheme.primary;
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(ctx).height * 0.6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Text('选择模型',
+                            style: TextStyle(
+                                fontSize: 15, fontWeight: FontWeight.w700)),
+                      ),
+                      IconButton(
+                        tooltip: '刷新',
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.refresh, size: 18),
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          _showModelPicker();
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+                if (names.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+                    child: Text(
+                      '未能从服务端读取模型列表，请检查模型配置的 Base URL 与 Key。',
+                      style: TextStyle(
+                          fontSize: 12.5, color: Colors.grey.shade600),
+                    ),
+                  )
+                else
+                  Flexible(
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
+                      children: names.map((name) {
+                        final selected = _modelName == name;
+                        return ListTile(
+                          dense: true,
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10)),
+                          leading: Icon(Icons.memory,
+                              size: 18,
+                              color: selected
+                                  ? primary
+                                  : const Color(0xFF64748B)),
+                          title: Text(name,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: selected
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                                color: selected
+                                    ? primary
+                                    : const Color(0xFF1F2937),
+                              )),
+                          trailing: selected
+                              ? Icon(Icons.check, size: 18, color: primary)
+                              : null,
+                          onTap: () {
+                            setState(() => _modelName = name);
+                            Navigator.pop(ctx);
+                          },
+                        );
+                      }).toList(),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   /// Leftmost pill above the composer: expert role and model selection only.
   void _showComposerSheet() {
     _loadMeta();
@@ -739,15 +871,8 @@ class _AgentPageState extends State<AgentPage> {
       showDragHandle: true,
       builder: (ctx) => ComposerSheet(
         roleKey: _roleKey,
-        models: _models,
-        profileId: _profileId,
         onRoleChanged: (k) {
           setState(() => _roleKey = k);
-          Navigator.pop(ctx);
-          _inputFocus.requestFocus();
-        },
-        onModelChanged: (id) {
-          setState(() => _profileId = id);
           Navigator.pop(ctx);
           _inputFocus.requestFocus();
         },
@@ -801,15 +926,16 @@ class _AgentPageState extends State<AgentPage> {
       );
     }
 
-    // Current model profile label for the inline dropdown.
+    // Label for the model pill: the chosen upstream model, else the profile
+    // name, else "模型".
     String modelLabel() {
-      if (_models.isEmpty) return '模型';
+      if (_modelName.isNotEmpty) return _modelName;
       for (final m in _models) {
         if ((m['id'] as num).toInt() == _profileId) {
           return '${m['name'] ?? '模型'}';
         }
       }
-      return '${_models.first['name'] ?? '模型'}';
+      return _models.isNotEmpty ? '${_models.first['name']}' : '模型';
     }
 
     return SizedBox(
@@ -818,59 +944,20 @@ class _AgentPageState extends State<AgentPage> {
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 12),
         children: [
-          // First pill selects the expert persona.
-          item(Icons.auto_awesome, role?.name ?? '对话', true,
-              _showComposerSheet, chevron: true),
+          // Order: model first, then expert, then the secondary entries.
+          // Tapping the model pill loads the provider's model list and lets
+          // the user pick a concrete model.
+          item(
+            Icons.memory,
+            _loadingModels ? '加载中…' : modelLabel(),
+            false,
+            _showModelPicker,
+            chevron: true,
+          ),
           const SizedBox(width: 8),
-          // Inline model dropdown so the model can be switched without a sheet.
-          if (_models.isNotEmpty)
-            PopupMenuButton<int>(
-              tooltip: '切换模型',
-              onSelected: (id) => setState(() => _profileId = id),
-              itemBuilder: (_) => _models
-                  .map((m) => PopupMenuItem<int>(
-                        value: (m['id'] as num).toInt(),
-                        child: Row(
-                          children: [
-                            if ((m['id'] as num).toInt() == _profileId)
-                              Icon(Icons.check,
-                                  size: 16, color: primary)
-                            else
-                              const SizedBox(width: 16),
-                            const SizedBox(width: 8),
-                            Text('${m['name']}',
-                                style: const TextStyle(fontSize: 13)),
-                          ],
-                        ),
-                      ))
-                  .toList(),
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF4F6F9),
-                  borderRadius: BorderRadius.circular(19),
-                  border: Border.all(color: const Color(0xFFE8ECF2)),
-                ),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  const Icon(Icons.memory,
-                      size: 16, color: Color(0xFF64748B)),
-                  const SizedBox(width: 5),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 110),
-                    child: Text(modelLabel(),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w500,
-                            color: Color(0xFF475569))),
-                  ),
-                  const Icon(Icons.keyboard_arrow_down,
-                      size: 16, color: Color(0xFF94A3B8)),
-                ]),
-              ),
-            ),
+          // Expert persona pill (model is no longer inside this sheet).
+          item(Icons.auto_awesome, role?.name ?? '专家', true,
+              _showComposerSheet, chevron: true),
           const SizedBox(width: 8),
           // Recording and skills stay as secondary quick entries.
           item(Icons.mic_none_outlined, '录音笔', false, _openRecorder),
@@ -896,6 +983,9 @@ class _AgentPageState extends State<AgentPage> {
         onOpenSession: _openSession,
         onDeleteSession: _deleteSession,
         onDeleteAll: _deleteAllSessions,
+        hasMore: _sessionsHasMore,
+        loadingMore: _loadingMoreSessions,
+        onLoadMore: _loadMoreSessions,
       ),
       appBar: AppBar(
         leading: IconButton(

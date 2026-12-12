@@ -33,6 +33,7 @@ func (h *HTTPHandler) Register(r *gin.Engine) {
 		auth.GET("/me", h.me)
 		auth.GET("/roles", h.roles)
 		auth.GET("/models", h.listModels)
+		auth.GET("/models/remote", h.remoteModels)
 		auth.POST("/models", h.require("admin.manage"), h.upsertModel)
 		auth.DELETE("/models/:id", h.require("admin.manage"), h.deleteModel)
 

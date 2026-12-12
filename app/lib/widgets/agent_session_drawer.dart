@@ -17,6 +17,9 @@ class SessionDrawer extends StatefulWidget {
     required this.onOpenSession,
     required this.onDeleteSession,
     required this.onDeleteAll,
+    this.hasMore = false,
+    this.loadingMore = false,
+    this.onLoadMore,
   });
 
   final List<Map<String, dynamic>> sessions;
@@ -25,6 +28,10 @@ class SessionDrawer extends StatefulWidget {
   final ValueChanged<int> onOpenSession;
   final Future<void> Function(int id) onDeleteSession;
   final Future<void> Function() onDeleteAll;
+  // Paging: shows a "load more" row that fetches older sessions.
+  final bool hasMore;
+  final bool loadingMore;
+  final Future<void> Function()? onLoadMore;
 
   @override
   State<SessionDrawer> createState() => _SessionDrawerState();
@@ -232,6 +239,25 @@ class _SessionDrawerState extends State<SessionDrawer> {
                           ),
                           ...entry.value.map(_sessionTile),
                         ],
+                        if (widget.hasMore)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            child: Center(
+                              child: widget.loadingMore
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2))
+                                  : TextButton(
+                                      onPressed: widget.onLoadMore == null
+                                          ? null
+                                          : () => widget.onLoadMore!(),
+                                      child: const Text('加载更多会话',
+                                          style: TextStyle(fontSize: 12)),
+                                    ),
+                            ),
+                          ),
                       ],
                     ),
             ),
