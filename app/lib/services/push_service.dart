@@ -385,6 +385,13 @@ class PushService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Removes messages from the in-memory list after a server-side hide/delete.
+  void removeLocal(Iterable<int> ids) {
+    final set = ids.toSet();
+    _messages.removeWhere((m) => set.contains(m.messageId));
+    notifyListeners();
+  }
+
   /// Converts a message to the model used by the list UI (which also feeds the
   /// player page for 'player' targets).
   Recording? noopRecording() => null;

@@ -42,7 +42,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	if err := db.AutoMigrate(&model.User{}, &model.Recording{}, &model.RecordingChunk{}, &model.Message{}, &model.AdminUser{}); err != nil {
+	if err := db.AutoMigrate(&model.User{}, &model.Recording{}, &model.RecordingChunk{}, &model.Message{}, &model.MessageHidden{}, &model.AdminUser{}); err != nil {
 		return err
 	}
 

@@ -65,6 +65,15 @@ type Message struct {
 	DeletedAt    gorm.DeletedAt `gorm:"index" json:"-"`
 }
 
+// MessageHidden records a per-user soft delete of a message, so deleting from
+// one user's list does not affect other recipients of a broadcast.
+type MessageHidden struct {
+	ID        uint64    `gorm:"primaryKey" json:"-"`
+	UserID    uint64    `gorm:"uniqueIndex:idx_user_msg" json:"-"`
+	MessageID uint64    `gorm:"uniqueIndex:idx_user_msg" json:"-"`
+	CreatedAt time.Time `json:"-"`
+}
+
 // AdminUser is a backend console operator, separate from app users.
 type AdminUser struct {
 	ID           uint64    `gorm:"primaryKey" json:"id"`

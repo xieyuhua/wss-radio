@@ -106,6 +106,17 @@ class ApiClient {
     await _request(() => _dio.delete('/api/v1/recordings/$id', options: Options(headers: _authHeaders)));
   }
 
+  /// Soft-deletes a batch of messages from this user's list.
+  Future<int> hideMessages(List<int> ids) async {
+    final data = await _post('/api/v1/messages/hide', {'ids': ids});
+    return (data['hidden'] as num?)?.toInt() ?? 0;
+  }
+
+  /// Soft-deletes a single message from this user's list.
+  Future<void> deleteMessage(int id) async {
+    await _request(() => _dio.delete('/api/v1/messages/$id', options: Options(headers: _authHeaders)));
+  }
+
   Future<List<PushMessage>> listMessages({int page = 1, int size = 50}) async {
     final data = await _get('/api/v1/messages?page=$page&size=$size');
     return (data['items'] as List<dynamic>)

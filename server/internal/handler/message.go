@@ -28,6 +28,38 @@ func (h *Handler) listMessages(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"items": items, "total": total, "page": page, "size": size})
 }
 
+// hideMessages soft-deletes a batch of messages for the current user.
+func (h *Handler) hideMessages(c *gin.Context) {
+	var req struct {
+		IDs []uint64 `json:"ids"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || len(req.IDs) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ids 不能为空"})
+		return
+	}
+	n, err := h.msgs.HideForUser(middleware.UserID(c), req.IDs)
+	if err != nil {
+		writeServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"hidden": n})
+}
+
+// deleteMessage soft-deletes a single message for the current user.
+func (h *Handler) deleteMessage(c *gin.Context) {
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid id"})
+		return
+	}
+	n, err := h.msgs.HideForUser(middleware.UserID(c), []uint64{id})
+	if err != nil {
+		writeServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"hidden": n})
+}
+
 // ---- Admin console ----
 
 func (h *Handler) registerAdminRoutes(r *gin.Engine, adminSecret string) {

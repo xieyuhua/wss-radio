@@ -6,6 +6,7 @@ import (
 
 	"github.com/wss-radio/server/internal/model"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var ErrNotFound = errors.New("not found")
@@ -153,13 +154,17 @@ func NewMessageRepo(db *gorm.DB) *MessageRepo { return &MessageRepo{db: db} }
 
 func (r *MessageRepo) Create(m *model.Message) error { return r.db.Create(m).Error }
 
-// ListForUser returns broadcast messages (recipient 0) plus this user's own.
+// ListForUser returns broadcast messages (recipient 0) plus this user's own,
+// excluding messages this user has hidden.
 func (r *MessageRepo) ListForUser(userID uint64, limit, offset int) ([]model.Message, int64, error) {
 	var (
 		items []model.Message
 		total int64
 	)
-	q := r.db.Model(&model.Message{}).Where("recipient_id IN (0, ?)", userID)
+	hidden := r.db.Model(&model.MessageHidden{}).Select("message_id").Where("user_id = ?", userID)
+	q := r.db.Model(&model.Message{}).
+		Where("recipient_id IN (0, ?)", userID).
+		Where("id NOT IN (?)", hidden)
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
@@ -167,6 +172,33 @@ func (r *MessageRepo) ListForUser(userID uint64, limit, offset int) ([]model.Mes
 		return nil, 0, err
 	}
 	return items, total, nil
+}
+
+// HideForUser soft-deletes messages from one user's list. Only messages the
+// user can actually see (broadcast or addressed to them) are affected.
+func (r *MessageRepo) HideForUser(userID uint64, ids []uint64) (int, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	// Verify visibility and get the real ids.
+	var visible []uint64
+	if err := r.db.Model(&model.Message{}).
+		Where("id IN ? AND recipient_id IN (0, ?)", ids, userID).
+		Pluck("id", &visible).Error; err != nil {
+		return 0, err
+	}
+	if len(visible) == 0 {
+		return 0, nil
+	}
+	rows := make([]model.MessageHidden, 0, len(visible))
+	for _, id := range visible {
+		rows = append(rows, model.MessageHidden{UserID: userID, MessageID: id})
+	}
+	// Insert ignoring duplicates.
+	if err := r.db.Clauses(clause.OnConflict{DoNothing: true}).CreateInBatches(rows, 100).Error; err != nil {
+		return 0, err
+	}
+	return len(visible), nil
 }
 
 func (r *MessageRepo) ListAll(limit, offset int) ([]model.Message, int64, error) {

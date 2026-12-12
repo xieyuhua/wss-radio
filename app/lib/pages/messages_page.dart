@@ -20,6 +20,9 @@ class _MessagesPageState extends State<MessagesPage> {
   bool _loadingMore = false;
   int _page = 0;
   int _total = 0;
+  // Multi-select mode (entered by long-press).
+  bool _selecting = false;
+  final Set<int> _selected = {};
 
   bool get _hasMore => _total == 0 || _page * 20 < _total;
 
@@ -68,6 +71,92 @@ class _MessagesPageState extends State<MessagesPage> {
     }
   }
 
+  void _enterSelect(PushMessage m) {
+    setState(() {
+      _selecting = true;
+      _selected
+        ..clear()
+        ..add(m.messageId);
+    });
+  }
+
+  void _exitSelect() {
+    setState(() {
+      _selecting = false;
+      _selected.clear();
+    });
+  }
+
+  void _toggleSelect(PushMessage m) {
+    setState(() {
+      if (_selected.contains(m.messageId)) {
+        _selected.remove(m.messageId);
+        if (_selected.isEmpty) _selecting = false;
+      } else {
+        _selected.add(m.messageId);
+      }
+    });
+  }
+
+  void _selectAll(List<PushMessage> items) {
+    setState(() {
+      if (_selected.length == items.length) {
+        _selected.clear();
+      } else {
+        _selected
+          ..clear()
+          ..addAll(items.map((e) => e.messageId));
+      }
+    });
+  }
+
+  Future<void> _deleteSelected() async {
+    if (_selected.isEmpty) return;
+    final ids = _selected.toList();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('删除消息'),
+        content: Text('确定删除选中的 ${ids.length} 条消息？'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final api = context.read<ApiClient>();
+    final push = context.read<PushService>();
+    try {
+      await api.hideMessages(ids);
+      push.removeLocal(ids);
+      _exitSelect();
+    } catch (e) {
+      _snack('删除失败: $e');
+    }
+  }
+
+  Future<void> _deleteOne(PushMessage m) async {
+    if (!mounted) return;
+    final api = context.read<ApiClient>();
+    final push = context.read<PushService>();
+    try {
+      await api.deleteMessage(m.messageId);
+      push.removeLocal([m.messageId]);
+    } catch (e) {
+      _snack('删除失败: $e');
+    }
+  }
+
+  void _snack(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
   Future<void> _refreshAll() async {
     _page = 0;
     final push = context.read<PushService>();
@@ -82,28 +171,45 @@ class _MessagesPageState extends State<MessagesPage> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('消息'),
-        actions: [
-          if (push.unreadCount > 0)
-            TextButton(
-              onPressed: push.markAllRead,
-              child: const Text('全部已读'),
-            ),
-          IconButton(
-            tooltip: push.connected
-                ? '实时推送已连接（$push.brokerHost）'
-                : (push.connecting ? '推送连接中…' : '推送未连接'),
-            icon: Icon(
-              push.connected
-                  ? Icons.cloud_done
-                  : (push.connecting ? Icons.cloud_sync : Icons.cloud_off),
-              color: push.connected
-                  ? Colors.green
-                  : (push.connecting ? Colors.orange : Colors.grey),
-            ),
-            onPressed: null,
-          ),
-        ],
+        leading: _selecting
+            ? IconButton(icon: const Icon(Icons.close), onPressed: _exitSelect)
+            : null,
+        title: _selecting
+            ? Text('已选 ${_selected.length} 条')
+            : const Text('消息'),
+        actions: _selecting
+            ? [
+                TextButton(
+                  onPressed: () => _selectAll(items),
+                  child: Text(_selected.length == items.length ? '取消全选' : '全选'),
+                ),
+                IconButton(
+                  tooltip: '删除选中',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: _selected.isEmpty ? null : _deleteSelected,
+                ),
+              ]
+            : [
+                if (push.unreadCount > 0)
+                  TextButton(
+                    onPressed: push.markAllRead,
+                    child: const Text('全部已读'),
+                  ),
+                IconButton(
+                  tooltip: push.connected
+                      ? '实时推送已连接（$push.brokerHost）'
+                      : (push.connecting ? '推送连接中…' : '推送未连接'),
+                  icon: Icon(
+                    push.connected
+                        ? Icons.cloud_done
+                        : (push.connecting ? Icons.cloud_sync : Icons.cloud_off),
+                    color: push.connected
+                        ? Colors.green
+                        : (push.connecting ? Colors.orange : Colors.grey),
+                  ),
+                  onPressed: null,
+                ),
+              ],
       ),
       body: RefreshIndicator(
         onRefresh: _refreshAll,
@@ -176,9 +282,17 @@ class _MessagesPageState extends State<MessagesPage> {
         final primary = Theme.of(context).colorScheme.primary;
         final grey = Colors.grey.shade500;
 
-        return ListTile(
+        final tile = ListTile(
+          selected: _selecting && _selected.contains(m.messageId),
+          selectedTileColor: primary.withOpacity(0.08),
+          onLongPress: _selecting ? null : () => _enterSelect(m),
           // Unread: solid avatar + accent title; read: greyed out.
-          leading: Stack(
+          leading: _selecting
+              ? Checkbox(
+                  value: _selected.contains(m.messageId),
+                  onChanged: (_) => _toggleSelect(m),
+                )
+              : Stack(
             clipBehavior: Clip.none,
             children: [
               CircleAvatar(
@@ -237,6 +351,10 @@ class _MessagesPageState extends State<MessagesPage> {
           ),
           trailing: Text(time, style: TextStyle(fontSize: 11, color: grey)),
           onTap: () async {
+            if (_selecting) {
+              _toggleSelect(m);
+              return;
+            }
             push.markRead(m);
             // Open the detail view to show the full (untruncated) content.
             final action = await Navigator.of(context).push<String>(
@@ -251,6 +369,40 @@ class _MessagesPageState extends State<MessagesPage> {
               HomeTabController.maybeOf(context)?.selectTab(HomePage.recordingsTab);
             }
           },
+        );
+        if (_selecting) return tile;
+        return Dismissible(
+          key: ValueKey('msg-${m.messageId}'),
+          direction: DismissDirection.endToStart,
+          background: Container(
+            alignment: Alignment.centerRight,
+            padding: const EdgeInsets.only(right: 20),
+            color: Colors.red.shade400,
+            child: const Icon(Icons.delete_outline, color: Colors.white),
+          ),
+          confirmDismiss: (_) async {
+            return await showDialog<bool>(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    title: const Text('删除消息'),
+                    content: Text('确定删除「${m.title}」？'),
+                    actions: [
+                      TextButton(
+                          onPressed: () => Navigator.pop(ctx, false),
+                          child: const Text('取消')),
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                            backgroundColor: Theme.of(ctx).colorScheme.error),
+                        onPressed: () => Navigator.pop(ctx, true),
+                        child: const Text('删除'),
+                      ),
+                    ],
+                  ),
+                ) ??
+                false;
+          },
+          onDismissed: (_) => _deleteOne(m),
+          child: tile,
         );
       },
     );

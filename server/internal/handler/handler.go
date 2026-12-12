@@ -61,6 +61,8 @@ func (h *Handler) RegisterRoutes(r *gin.Engine, jwtSecret string) {
 			auth.DELETE("/recordings/:id", h.deleteRecording)
 
 			auth.GET("/messages", h.listMessages)
+			auth.POST("/messages/hide", h.hideMessages)
+			auth.DELETE("/messages/:id", h.deleteMessage)
 		}
 	}
 

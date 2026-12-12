@@ -43,6 +43,11 @@ func (s *MessageService) ListAll(page, size int) ([]model.Message, int64, error)
 
 func (s *MessageService) Delete(id uint64) error { return s.msgs.Delete(id) }
 
+// HideForUser soft-deletes messages from a user's own list.
+func (s *MessageService) HideForUser(userID uint64, ids []uint64) (int, error) {
+	return s.msgs.HideForUser(userID, ids)
+}
+
 // Create persists a message and publishes it to MQTT subscribers.
 // recipientID 0 broadcasts to all users via the shared topic.
 func (s *MessageService) Create(adminID uint64, title, body, targetScreen, targetID string, recipientID uint64) (*model.Message, error) {
