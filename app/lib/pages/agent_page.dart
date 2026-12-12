@@ -17,7 +17,7 @@ import '../widgets/agent_login_view.dart';
 import '../widgets/agent_message.dart';
 import '../widgets/agent_model_ui.dart';
 import '../widgets/agent_panels.dart';
-import 'agent_sessions_page.dart';
+import '../widgets/agent_session_drawer.dart';
 import 'ai_recorder_page.dart';
 import 'skills_page.dart';
 
@@ -561,8 +561,59 @@ class _AgentPageState extends State<AgentPage> {
     if (mounted) await _loadMeta();
   }
 
-  /// Leftmost pill above the composer, mirroring Yuanbao: opens one sheet that
-  /// merges new chat, history, expert role and model selection.
+  /// Opens the left history drawer (top-left menu, Yuanbao style).
+  Future<void> _openHistoryDrawer() async {
+    await _loadMeta();
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      barrierColor: Colors.black.withOpacity(0.35),
+      builder: (ctx) => Align(
+        alignment: Alignment.centerLeft,
+        child: SizedBox(
+          width: MediaQuery.sizeOf(ctx).width * 0.82,
+          height: double.infinity,
+          child: SessionDrawer(
+            sessions: _sessions,
+            currentId: _sessionId,
+            onNewChat: () {
+              Navigator.pop(ctx);
+              _newChat();
+            },
+            onOpenSession: (id) {
+              Navigator.pop(ctx);
+              _openSession(id);
+            },
+            onDeleteSession: (id) async {
+              await _svc.deleteSession(id);
+              if (id == _sessionId) {
+                setState(() {
+                  _sessionId = 0;
+                  _msgs.clear();
+                  _clarify = null;
+                  _pendingPlan = null;
+                });
+              }
+              await _loadMeta();
+            },
+            onDeleteAll: () async {
+              await _svc.deleteAllSessions();
+              setState(() {
+                _sessions = [];
+                _sessionId = 0;
+                _msgs.clear();
+                _clarify = null;
+                _pendingPlan = null;
+              });
+              await _loadMeta();
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Leftmost pill above the composer: expert role and model selection only.
   void _showComposerSheet() {
     _loadMeta();
     showModalBottomSheet(
@@ -573,8 +624,6 @@ class _AgentPageState extends State<AgentPage> {
         roleKey: _roleKey,
         models: _models,
         profileId: _profileId,
-        sessions: _sessions,
-        currentSessionId: _sessionId,
         onRoleChanged: (k) {
           setState(() => _roleKey = k);
           Navigator.pop(ctx);
@@ -584,39 +633,6 @@ class _AgentPageState extends State<AgentPage> {
           setState(() => _profileId = id);
           Navigator.pop(ctx);
           _inputFocus.requestFocus();
-        },
-        onNewChat: () {
-          Navigator.pop(ctx);
-          _newChat();
-          _inputFocus.requestFocus();
-        },
-        onOpenSession: (id) {
-          Navigator.pop(ctx);
-          _openSession(id);
-        },
-        onOpenAllSessions: () {
-          Navigator.pop(ctx);
-          _showSessions();
-        },
-        onOpenRecorder: () {
-          Navigator.pop(ctx);
-          _openRecorder();
-        },
-        onOpenSkills: () {
-          Navigator.pop(ctx);
-          _openSkills();
-        },
-        onDeleteSession: (id) async {
-          await _svc.deleteSession(id);
-          if (id == _sessionId) {
-            setState(() {
-              _sessionId = 0;
-              _msgs.clear();
-              _clarify = null;
-              _pendingPlan = null;
-            });
-          }
-          await _loadMeta();
         },
       ),
     ).then((_) {
@@ -674,12 +690,11 @@ class _AgentPageState extends State<AgentPage> {
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 12),
         children: [
-          // First pill is the merged entry: session + expert + model.
+          // First pill selects the expert persona and model.
           item(Icons.auto_awesome, role?.name ?? '对话', true,
               _showComposerSheet, chevron: true),
           const SizedBox(width: 8),
-          // Recording and skills were merged into the first pill's sheet in
-          // Yuanbao; keep quick access to them here as secondary entries.
+          // Recording and skills stay as secondary quick entries.
           item(Icons.mic_none_outlined, '录音笔', false, _openRecorder),
           const SizedBox(width: 8),
           item(Icons.extension_outlined, '技能', false, _openSkills),
@@ -693,8 +708,18 @@ class _AgentPageState extends State<AgentPage> {
     if (!_ready) return LoginView(onLogin: _login, error: _error);
     return Scaffold(
       appBar: AppBar(
+        // Yuanbao top bar: history menu on the left, new chat on the right.
+        leading: IconButton(
+          tooltip: '历史会话',
+          icon: const Icon(Icons.menu),
+          onPressed: _openHistoryDrawer,
+        ),
         title: const Text('智能助手'),
         actions: [
+          IconButton(
+              tooltip: '新建会话',
+              icon: const Icon(Icons.add_comment_outlined),
+              onPressed: _newChat),
           IconButton(
               tooltip: '模型配置',
               icon: const Icon(Icons.tune),
@@ -866,42 +891,4 @@ class _AgentPageState extends State<AgentPage> {
     }
   }
 
-  Future<void> _showSessions() async {
-    await _loadMeta();
-    if (!mounted) return;
-    final picked = await Navigator.of(context).push<int>(
-      MaterialPageRoute(
-        builder: (_) => AgentSessionsPage(
-          sessions: _sessions,
-          currentId: _sessionId,
-          onDelete: (id) async {
-            await _svc.deleteSession(id);
-            if (id == _sessionId) {
-              // Deleting the open session resets the chat view.
-              setState(() {
-                _sessionId = 0;
-                _msgs.clear();
-                _clarify = null;
-                _pendingPlan = null;
-              });
-            }
-          },
-          onDeleteAll: () async {
-            await _svc.deleteAllSessions();
-            setState(() {
-              _sessions = [];
-              _sessionId = 0;
-              _msgs.clear();
-              _clarify = null;
-              _pendingPlan = null;
-            });
-          },
-        ),
-      ),
-    );
-    if (picked != null && mounted) {
-      await _openSession(picked);
-    }
-    if (mounted) await _loadMeta();
-  }
 }
