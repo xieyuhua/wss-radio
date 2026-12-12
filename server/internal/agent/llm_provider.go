@@ -63,6 +63,45 @@ func (p *LLMProvider) Current() LLMConfig {
 // LLM builds a fresh client from the current configuration.
 func (p *LLMProvider) LLM() *LLM { return NewLLM(p.Current()) }
 
+// ForProfile builds an LLM from a stored ModelProfile (id 0 = default config).
+// Embedding/ASR fields are inherited from the default so knowledge base and
+// transcription keep working regardless of the selected chat model.
+func (p *LLMProvider) ForProfile(profileID uint64) *LLM {
+	base := p.Current()
+	if profileID == 0 {
+		return NewLLM(base)
+	}
+	var mp ModelProfile
+	if err := p.store.DB.First(&mp, profileID).Error; err != nil || !mp.Enabled {
+		return NewLLM(base)
+	}
+	cfg := base
+	cfg.BaseURL = mp.BaseURL
+	cfg.APIKey = mp.APIKey
+	cfg.Model = mp.Model
+	return NewLLM(cfg)
+}
+
+// Profiles lists selectable model profiles for a role (default is implicit).
+func (p *LLMProvider) Profiles(roleKey string) []map[string]any {
+	base := p.Current()
+	out := []map[string]any{{
+		"id": 0, "name": "默认（" + base.Model + "）", "model": base.Model,
+	}}
+	var mps []ModelProfile
+	p.store.DB.Where("enabled = ?", true).Order("id").Find(&mps)
+	for _, m := range mps {
+		if !roleAllowed(m.AllowedRoles, roleKey) {
+			continue
+		}
+		out = append(out, map[string]any{
+			"id": m.ID, "name": m.Name, "model": m.Model,
+			"base_url": m.BaseURL, "has_key": m.APIKey != "",
+		})
+	}
+	return out
+}
+
 // Setting returns the DB-backed setting for the console.
 func (p *LLMProvider) Setting() (*LLMSetting, error) {
 	var s LLMSetting

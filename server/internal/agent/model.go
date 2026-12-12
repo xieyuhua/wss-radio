@@ -196,6 +196,36 @@ type LLMSetting struct {
 	UpdatedAt    time.Time `json:"updated_at"`
 }
 
+// ModelProfile is a named, selectable chat-model configuration. Users can
+// switch the active profile from the app; the built-in default (id 0) uses the
+// LLMSetting row.
+type ModelProfile struct {
+	ID      uint64 `gorm:"primaryKey" json:"id"`
+	Name    string `gorm:"size:100" json:"name"`
+	BaseURL string `gorm:"size:500" json:"base_url"`
+	APIKey  string `gorm:"size:500" json:"-"`
+	Model   string `gorm:"size:100" json:"model"`
+	Enabled bool   `gorm:"default:true" json:"enabled"`
+	// AllowedRoles JSON array; empty = all roles.
+	AllowedRoles string    `gorm:"type:text" json:"allowed_roles"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+// AgentNote is an AI-recorder note: transcript plus model-generated summary,
+// action items and an optional Q&A thread.
+type AgentNote struct {
+	ID         uint64    `gorm:"primaryKey" json:"id"`
+	UserID     uint64    `gorm:"index" json:"user_id"`
+	Title      string    `gorm:"size:255" json:"title"`
+	Transcript string    `gorm:"type:text" json:"transcript"`
+	Summary    string    `gorm:"type:text" json:"summary"`
+	Actions    string    `gorm:"type:text" json:"actions"`
+	QnA        string    `gorm:"type:text" json:"qna"`
+	DurationMs int64     `json:"duration_ms"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
 // HotQuestion powers the "热门问题推荐" list on the console.
 type HotQuestion struct {
 	ID        uint64    `gorm:"primaryKey" json:"id"`

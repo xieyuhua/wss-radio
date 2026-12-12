@@ -86,6 +86,73 @@ class AgentService extends ChangeNotifier {
     return (data['text'] as String?)?.trim() ?? '';
   }
 
+  // ---- model profiles ----
+  Future<List<Map<String, dynamic>>> models() async {
+    final resp = await _dio.get('/api/agent/models', options: Options(headers: _auth));
+    return (resp.data['items'] as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<void> saveModel(Map<String, dynamic> m) async {
+    await _dio.post('/api/agent/models', data: m, options: Options(headers: _auth));
+  }
+
+  Future<void> deleteModel(int id) async {
+    await _dio.delete('/api/agent/models/$id', options: Options(headers: _auth));
+  }
+
+  // ---- AI recorder notes ----
+  Future<List<Map<String, dynamic>>> notes() async {
+    final resp = await _dio.get('/api/agent/notes', options: Options(headers: _auth));
+    return (resp.data['items'] as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<Map<String, dynamic>> createNote({
+    required String transcript,
+    String title = '',
+    int durationMs = 0,
+    bool generate = true,
+    int profileId = 0,
+  }) async {
+    final resp = await _dio.post('/api/agent/notes', data: {
+      'title': title,
+      'transcript': transcript,
+      'duration_ms': durationMs,
+      'generate': generate,
+      'profile_id': profileId,
+    }, options: Options(headers: _auth, receiveTimeout: const Duration(minutes: 3)));
+    return resp.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> note(int id) async {
+    final resp = await _dio.get('/api/agent/notes/$id', options: Options(headers: _auth));
+    return resp.data as Map<String, dynamic>;
+  }
+
+  Future<void> deleteNote(int id) async {
+    await _dio.delete('/api/agent/notes/$id', options: Options(headers: _auth));
+  }
+
+  Future<String> askNote(int id, String question) async {
+    final resp = await _dio.post('/api/agent/notes/$id/ask',
+        data: {'question': question},
+        options: Options(headers: _auth, receiveTimeout: const Duration(minutes: 2)));
+    return (resp.data['answer'] as String?) ?? '';
+  }
+
+  // ---- skills ----
+  Future<List<Map<String, dynamic>>> skills() async {
+    final resp = await _dio.get('/api/agent/skills', options: Options(headers: _auth));
+    return (resp.data['items'] as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<void> saveSkill(Map<String, dynamic> s) async {
+    await _dio.post('/api/agent/skills', data: s, options: Options(headers: _auth));
+  }
+
+  Future<void> deleteSkill(int id) async {
+    await _dio.delete('/api/agent/skills/$id', options: Options(headers: _auth));
+  }
+
   Future<Map<String, dynamic>> getLLM() async {
     final resp = await _dio.get('/api/agent/llm', options: Options(headers: _auth));
     return resp.data as Map<String, dynamic>;
@@ -107,6 +174,7 @@ class AgentService extends ChangeNotifier {
     required String input,
     String clarifyAnswer = '',
     bool planApproved = false,
+    int profileId = 0,
   }) async* {
     final response = await _dio.post<ResponseBody>(
       '/api/agent/chat',
@@ -116,6 +184,7 @@ class AgentService extends ChangeNotifier {
         'input': input,
         'clarify_answer': clarifyAnswer,
         'plan_approved': planApproved,
+        'profile_id': profileId,
       },
       options: Options(
         headers: _auth,

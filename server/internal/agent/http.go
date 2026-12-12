@@ -39,6 +39,16 @@ func (h *HTTPHandler) Register(r *gin.Engine) {
 	{
 		auth.GET("/me", h.me)
 		auth.GET("/roles", h.roles)
+		auth.GET("/models", h.listModels)
+		auth.POST("/models", h.require("admin.manage"), h.upsertModel)
+		auth.DELETE("/models/:id", h.require("admin.manage"), h.deleteModel)
+
+		// AI recorder notes
+		auth.GET("/notes", h.listNotes)
+		auth.POST("/notes", h.createNote)
+		auth.GET("/notes/:id", h.getNote)
+		auth.DELETE("/notes/:id", h.deleteNote)
+		auth.POST("/notes/:id/ask", h.askNote)
 
 		auth.GET("/sessions", h.listSessions)
 		auth.POST("/sessions", h.createSession)
@@ -295,6 +305,7 @@ func (h *HTTPHandler) chat(c *gin.Context) {
 		Input         string `json:"input"`
 		ClarifyAnswer string `json:"clarify_answer"`
 		PlanApproved  bool   `json:"plan_approved"`
+		ProfileID     uint64 `json:"profile_id"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Input) == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "输入不能为空"})
@@ -316,7 +327,7 @@ func (h *HTTPHandler) chat(c *gin.Context) {
 	}
 	flusher.Flush()
 
-	runner := NewRunner(h.store, h.provider.LLM(), h.kb, h.ds, h.mcp)
+	runner := NewRunner(h.store, h.provider.ForProfile(req.ProfileID), h.kb, h.ds, h.mcp)
 	emit := func(ev Event) error {
 		b, err := json.Marshal(ev)
 		if err != nil {
@@ -332,6 +343,7 @@ func (h *HTTPHandler) chat(c *gin.Context) {
 	if err := runner.Run(c.Request.Context(), RunRequest{
 		SessionID: req.SessionID, UserID: uid(c), RoleKey: req.RoleKey,
 		UserInput: req.Input, ClarifyAnswer: req.ClarifyAnswer, PlanApproved: req.PlanApproved,
+		ProfileID: req.ProfileID,
 	}, emit); err != nil {
 		_ = emit(Event{Type: "error", Data: err.Error()})
 	}

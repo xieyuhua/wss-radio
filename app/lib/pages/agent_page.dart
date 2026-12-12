@@ -14,6 +14,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../services/agent_service.dart';
 import '../services/session_store.dart';
 import 'agent_sessions_page.dart';
+import 'ai_recorder_page.dart';
+import 'skills_page.dart';
 
 /// A lightweight message shown in the agent chat.
 class _Msg {
@@ -43,6 +45,8 @@ class _AgentPageState extends State<AgentPage> {
   final List<_Msg> _msgs = [];
   int _sessionId = 0;
   String _roleKey = 'analyst';
+  int _profileId = 0;
+  List<Map<String, dynamic>> _models = const [];
   bool _streaming = false;
   Map<String, dynamic>? _clarify;
   Map<String, dynamic>? _pendingPlan;
@@ -85,11 +89,16 @@ class _AgentPageState extends State<AgentPage> {
   }
 
   Future<void> _loadMeta() async {
-    final results = await Future.wait([_svc.hotQuestions(), _svc.sessions()]);
+    final results = await Future.wait([
+      _svc.hotQuestions(),
+      _svc.sessions(),
+      _svc.models(),
+    ]);
     if (!mounted) return;
     setState(() {
       _hot = results[0] as List<String>;
       _sessions = results[1] as List<Map<String, dynamic>>;
+      _models = results[2] as List<Map<String, dynamic>>;
     });
   }
 
@@ -266,6 +275,7 @@ class _AgentPageState extends State<AgentPage> {
         input: isClarify ? clarifyAnswer : sendInput,
         clarifyAnswer: isClarify ? clarifyAnswer : '',
         planApproved: planApproved,
+        profileId: _profileId,
       )) {
         if (!mounted) continue;
         switch (ev.type) {
@@ -393,6 +403,28 @@ class _AgentPageState extends State<AgentPage> {
               DropdownMenuItem(value: 'viewer', child: Text('访客')),
             ],
             onChanged: (v) => setState(() => _roleKey = v ?? 'analyst'),
+          ),
+          _ModelSelector(
+            models: _models,
+            value: _profileId,
+            onChanged: (id) => setState(() => _profileId = id),
+          ),
+          PopupMenuButton<String>(
+            tooltip: '更多',
+            icon: const Icon(Icons.apps),
+            onSelected: (v) {
+              if (v == 'recorder') {
+                Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => const AiRecorderPage()));
+              } else if (v == 'skills') {
+                Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => const SkillsPage()));
+              }
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'recorder', child: Text('AI 录音笔')),
+              PopupMenuItem(value: 'skills', child: Text('技能')),
+            ],
           ),
           IconButton(
             tooltip: '历史会话',
@@ -2385,4 +2417,73 @@ class _PiePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _PiePainter old) => true;
+}
+
+/// Compact model dropdown in the app bar; switches the chat model profile.
+class _ModelSelector extends StatelessWidget {
+  const _ModelSelector({
+    required this.models,
+    required this.value,
+    required this.onChanged,
+  });
+  final List<Map<String, dynamic>> models;
+  final int value;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    if (models.length <= 1) {
+      return IconButton(
+        tooltip: '模型',
+        icon: const Icon(Icons.memory, size: 20),
+        onPressed: () => _showPicker(context),
+      );
+    }
+    return PopupMenuButton<int>(
+      tooltip: '切换模型',
+      icon: const Icon(Icons.memory, size: 20),
+      onSelected: onChanged,
+      itemBuilder: (_) => models
+          .map((m) => PopupMenuItem<int>(
+                value: (m['id'] as num).toInt(),
+                child: Row(
+                  children: [
+                    if ((m['id'] as num).toInt() == value)
+                      const Icon(Icons.check, size: 16)
+                    else
+                      const SizedBox(width: 16),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text('${m['name']}',
+                          maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ),
+                  ],
+                ),
+              ))
+          .toList(),
+    );
+  }
+
+  void _showPicker(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) => ListView(
+        shrinkWrap: true,
+        children: [
+          const ListTile(title: Text('选择模型'), dense: true),
+          ...models.map((m) => ListTile(
+                title: Text('${m['name']}'),
+                subtitle: Text('${m['model'] ?? ''}', style: const TextStyle(fontSize: 12)),
+                trailing: (m['id'] as num).toInt() == value
+                    ? const Icon(Icons.check, size: 18)
+                    : null,
+                onTap: () {
+                  Navigator.pop(ctx);
+                  onChanged((m['id'] as num).toInt());
+                },
+              )),
+        ],
+      ),
+    );
+  }
 }

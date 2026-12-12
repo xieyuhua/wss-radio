@@ -66,6 +66,8 @@ type RunRequest struct {
 	// PlanApproved is true when the user already approved a plan and the model
 	// should proceed straight to execution (no plan gate this turn).
 	PlanApproved bool
+	// ProfileID selects a saved model profile (0 = default).
+	ProfileID uint64
 }
 
 // Runner orchestrates the tool-calling loop and streams events.

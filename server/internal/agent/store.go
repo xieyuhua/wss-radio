@@ -51,6 +51,7 @@ func (s *Store) Migrate() error {
 		&AgentUser{}, &Role{}, &KnowledgeBase{}, &KnowledgeDoc{}, &KnowledgeChunk{},
 		&ChatSession{}, &ChatMessage{}, &ToolConfig{}, &MCPServer{}, &Skill{}, &LLMSetting{},
 		&DataSource{}, &TableMeta{}, &QueryExample{}, &HotQuestion{},
+		&ModelProfile{}, &AgentNote{},
 	); err != nil {
 		return err
 	}
