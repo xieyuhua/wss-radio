@@ -297,8 +297,8 @@ class RelatedQuestions extends StatelessWidget {
 
 /// One combined "思考与工具" block, mirroring Yuanbao: the model's reasoning,
 /// its execution plan and its tool runs all live in a single collapsible
-/// panel. It stays expanded while the turn is streaming and collapses into one
-/// compact summary line once the answer is complete.
+/// panel. By default it stays collapsed and only shows a "正在处理…" indicator
+/// while the turn runs; the user taps it to expand and inspect the details.
 class ProcessPanel extends StatefulWidget {
   const ProcessPanel({
     super.key,
@@ -318,24 +318,8 @@ class ProcessPanel extends StatefulWidget {
 }
 
 class ProcessPanelState extends State<ProcessPanel> {
+  // Always collapsed by default; expansion is an explicit user action.
   bool _open = false;
-  // Once the user toggles manually, live state no longer overrides the choice.
-  bool _touched = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _open = widget.live;
-  }
-
-  @override
-  void didUpdateWidget(covariant ProcessPanel oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    // Auto-collapse when the turn finishes, auto-expand while it runs.
-    if (!_touched && widget.live != oldWidget.live) {
-      _open = widget.live;
-    }
-  }
 
   bool get _toolsRunning =>
       widget.tools.any((t) => t['preview'] == '调用中…');
@@ -353,7 +337,8 @@ class ProcessPanelState extends State<ProcessPanel> {
     final totalMs = widget.tools.fold<int>(
         0, (a, t) => a + ((t['elapsed_ms'] as num?)?.toInt() ?? 0));
 
-    // Header text: live state takes precedence, else a completed summary.
+    // Header text: while running show a generic "正在处理…" (details stay
+    // collapsed); after completion show a one-line summary.
     final running = widget.live || _toolsRunning;
     String liveLabel;
     if (!running) {
@@ -365,9 +350,9 @@ class ProcessPanelState extends State<ProcessPanel> {
       }
       // A plan-only turn (no reasoning/tools) still needs a readable header.
       if (parts.isEmpty && hasPlan) parts.add('执行计划');
-      liveLabel = parts.join(' · ');
+      liveLabel = '思考与工具 · ${parts.join(' · ')}';
     } else {
-      liveLabel = _toolsRunning || hasTools ? '正在调用工具…' : '正在思考…';
+      liveLabel = '正在处理…';
     }
 
     return Container(
@@ -382,10 +367,7 @@ class ProcessPanelState extends State<ProcessPanel> {
         children: [
           InkWell(
             borderRadius: BorderRadius.circular(12),
-            onTap: () => setState(() {
-              _touched = true;
-              _open = !_open;
-            }),
+            onTap: () => setState(() => _open = !_open),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
               child: Row(
@@ -397,7 +379,7 @@ class ProcessPanelState extends State<ProcessPanel> {
                         size: 15, color: accent),
                   const SizedBox(width: 7),
                   Expanded(
-                    child: Text(running ? liveLabel : '思考与工具 · $liveLabel',
+                    child: Text(liveLabel,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(

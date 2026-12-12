@@ -240,7 +240,8 @@ th{background:#f8fafc;color:#475569;font-weight:600}
 var S = { token: localStorage.getItem('agent_token') || '', user: null, role: null,
   sessions: [], sessionId: 0, msgs: [], streaming: false, clarify: null, view: 'chat', hot: [], roleKey: '',
   models: [], profileId: 0, modelName: '',
-  historyHasMore: false, historyBeforeId: 0, historyLoading: false };
+  historyHasMore: false, historyBeforeId: 0, historyLoading: false,
+  openProcess: {} };
 var ICON = {
   mic:'<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><line x1="12" y1="19" x2="12" y2="22"/></svg>',
   plus:'<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
@@ -717,6 +718,7 @@ function switchView(v){
 function newChat(){
   S.sessionId = 0; S.msgs = []; S.clarify = null;
   S.historyHasMore = false; S.historyBeforeId = 0; S.historyLoading = false;
+  S.openProcess = {};
   switchView('chat'); refreshSheets();
 }
 
@@ -836,6 +838,16 @@ function renderMsgs(){
   el.scrollTop = el.scrollHeight;
   if (S.clarify) bindClarify();
   var lo = $('#loadOlder'); if (lo) lo.onclick = loadOlderMessages;
+  // Remember which process blocks the user expanded so streaming re-renders
+  // do not snap them shut again.
+  var thinks = el.querySelectorAll('details.think');
+  for (var i=0;i<thinks.length;i++){ (function(d, idx){
+    if (S.openProcess && S.openProcess[idx]) d.open = true;
+    d.ontoggle = function(){
+      if (!S.openProcess) S.openProcess = {};
+      S.openProcess[idx] = d.open;
+    };
+  })(thinks[i], i); }
 }
 
 var CAPS = [
@@ -957,7 +969,8 @@ function bubbleHtml(m, idx){
     var totalMs = hasTools ? m.tools.reduce(function(a,t){ return a + (t.elapsed_ms||0); }, 0) : 0;
     var summary;
     if (running) {
-      summary = toolsRunning ? '正在调用工具…' : '正在思考…';
+      // Collapsed by default while working: one generic indicator only.
+      summary = '正在处理…';
     } else {
       var parts = [];
       if (hasReason) parts.push('思考 '+m.reasoning.length+' 字');
@@ -968,7 +981,8 @@ function bubbleHtml(m, idx){
       if (!parts.length && hasPlan) parts.push('执行计划');
       summary = '思考与工具 · ' + parts.join(' · ');
     }
-    var open = (live || running) ? ' open' : '';
+    // Always collapsed initially; the user clicks to expand the details.
+    var open = '';
     var body = '';
     if (hasReason) body += '<div class="body">'+esc(m.reasoning)+'</div>';
     if (hasPlan) body += planHtml(m.plan);

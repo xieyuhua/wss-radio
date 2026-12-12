@@ -67,24 +67,32 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('live reasoning+tools expand, then collapse into one summary',
-      (tester) async {
+  testWidgets('live process panel stays collapsed, shows 正在处理', (tester) async {
     final m = Msg(
         role: 'assistant', content: '答', reasoning: '这是模型的思考内容');
     m.tools.addAll([
       {'name': 'kb_query', 'preview': '命中 3 条', 'elapsed_ms': 120},
     ]);
     await _pump(tester, m, live: true);
-    // Live: the combined header shows a running state and body is open.
-    expect(find.textContaining('正在'), findsWidgets);
-    expect(find.text('这是模型的思考内容'), findsOneWidget);
-    expect(find.text('kb_query'), findsOneWidget);
+    // Live: only the "正在处理…" indicator shows; details stay hidden.
+    expect(find.text('正在处理…'), findsOneWidget);
+    expect(find.text('这是模型的思考内容'), findsNothing);
+    expect(find.text('kb_query'), findsNothing);
 
-    // Finished: it collapses to a single summary line, body hidden.
+    // Finished: a single summary line replaces the indicator.
     await _pump(tester, m, live: false);
     expect(find.textContaining('思考与工具'), findsOneWidget);
     expect(find.text('这是模型的思考内容'), findsNothing);
     expect(find.text('kb_query'), findsNothing);
+  });
+
+  testWidgets('tapping while live expands the details', (tester) async {
+    final m = Msg(
+        role: 'assistant', content: '答', reasoning: '这是模型的思考内容');
+    await _pump(tester, m, live: true);
+    await tester.tap(find.text('正在处理…'));
+    await tester.pump();
+    expect(find.text('这是模型的思考内容'), findsOneWidget);
   });
 
   testWidgets('finished tool-only turn shows a compact summary', (tester) async {
@@ -106,7 +114,8 @@ void main() {
     expect(find.text('思考内容'), findsOneWidget);
   });
 
-  testWidgets('plan is rendered inside the process block', (tester) async {
+  testWidgets('plan is rendered inside the process block when expanded',
+      (tester) async {
     final m = Msg(role: 'assistant', content: '答');
     m.plan = {
       'summary': '两步走',
@@ -116,12 +125,19 @@ void main() {
       ],
     };
     await _pump(tester, m, live: true);
-    // Live: plan steps are visible inside the expanded process block.
+    // Collapsed by default: steps are hidden.
+    expect(find.textContaining('第一步'), findsNothing);
+
+    // Expanding reveals the plan steps inside the same block.
+    await tester.tap(find.text('正在处理…'));
+    await tester.pump();
     expect(find.textContaining('第一步'), findsOneWidget);
     expect(find.textContaining('执行计划'), findsWidgets);
 
-    // Finished: the whole block collapses, steps hidden.
+    // After completion the summary shows; the panel the user expanded stays
+    // expanded (explicit choice wins over the default collapse).
     await _pump(tester, m, live: false);
-    expect(find.textContaining('第一步'), findsNothing);
+    expect(find.textContaining('思考与工具'), findsOneWidget);
+    expect(find.textContaining('第一步'), findsOneWidget);
   });
 }
