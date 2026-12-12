@@ -111,6 +111,10 @@ func chat(w http.ResponseWriter, r *http.Request) {
 
 	// Decide behavior by keywords (test scenarios).
 	switch {
+	case strings.Contains(lastUser, "计划") && !sawToolResult && !strings.Contains(lastUser, "用户确认"):
+		streamToolCall(w, req.Stream, "plan", `{"summary":"分析近30天录音","steps":[{"step":"查询录音表","detail":"按日期统计"},{"step":"生成图表"}],"needs_input":true,"question":"请选择统计维度","clarify":{"type":"single","options":["按天","按周","按月"]}}`, "需要先规划。")
+	case strings.Contains(lastUser, "计划") && strings.Contains(lastUser, "用户确认") && !sawToolResult:
+		streamToolCall(w, req.Stream, "sql_query", `{"sql":"SELECT 1 AS done"}`, "已确认，开始执行。")
 	case strings.Contains(lastUser, "表格") && !sawToolResult:
 		streamToolCall(w, req.Stream, "sql_query", `{"sql":"SELECT 'A' AS name, 100 AS value UNION ALL SELECT 'B', 200"}`, "先查询数据。")
 	case strings.Contains(lastUser, "知识库") && !sawToolResult:

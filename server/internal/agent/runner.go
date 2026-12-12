@@ -16,8 +16,41 @@ import (
 type Event struct {
 	Type string `json:"type"`
 	// text | reasoning | tool_start | tool_result | clarify | chart | usage |
-	// done | error | title
+	// plan | done | error | title
 	Data any `json:"data,omitempty"`
+}
+
+// ToolTrace records one tool invocation for the collapsed tool panel.
+type ToolTrace struct {
+	Name    string `json:"name"`
+	Args    any    `json:"args,omitempty"`
+	Preview string `json:"preview,omitempty"`
+	Elapsed int64  `json:"elapsed_ms"`
+	Error   string `json:"error,omitempty"`
+}
+
+// PlanStep is one step of the execution plan shown before running.
+type PlanStep struct {
+	Step   string `json:"step"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// Plan is the "think → decide → execute" proposal emitted before tool runs.
+type Plan struct {
+	Summary    string         `json:"summary"`
+	Steps      []PlanStep     `json:"steps"`
+	NeedsInput bool           `json:"needs_input"`
+	Question   string         `json:"question,omitempty"`
+	Clarify    *Clarification `json:"clarify,omitempty"`
+}
+
+// TurnStats summarizes a completed turn for the UI footer.
+type TurnStats struct {
+	ElapsedMs        int64       `json:"elapsed_ms"`
+	PromptTokens     int         `json:"prompt_tokens"`
+	CompletionTokens int         `json:"completion_tokens"`
+	TotalTokens      int         `json:"total_tokens"`
+	Tools            []ToolTrace `json:"tools"`
 }
 
 // RunRequest carries everything needed for one turn.
@@ -28,6 +61,9 @@ type RunRequest struct {
 	UserInput string
 	// ClarifyAnswer is set when the client answers a previous clarify prompt.
 	ClarifyAnswer string
+	// PlanApproved is true when the user already approved a plan and the model
+	// should proceed straight to execution (no plan gate this turn).
+	PlanApproved bool
 }
 
 // Runner orchestrates the tool-calling loop and streams events.
@@ -93,9 +129,14 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(Event) error
 		specs = append(specs, c.ToolSpecs()...)
 	}
 
+	turnStart := time.Now()
+	var promptTok, completionTok, totalTok int
+	var toolTraces []ToolTrace
 	var finalText, finalReasoning strings.Builder
 	var attachments []map[string]any
 	var pendingClarify *Clarification
+	var pendingPlan *Plan
+	var lastPlan *Plan
 
 	for round := 0; round < maxToolRounds; round++ {
 		var contentBuf, reasoningBuf strings.Builder
@@ -113,6 +154,11 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(Event) error
 				if err := r.emit(Event{Type: "text", Data: ev.ContentDelta}); err != nil {
 					return err
 				}
+			}
+			if ev.Usage != nil {
+				promptTok += ev.Usage.PromptTokens
+				completionTok += ev.Usage.CompletionTokens
+				totalTok += ev.Usage.TotalTokens
 			}
 			for _, d := range ev.ToolCalls {
 				tc, ok := toolAcc[d.Index]
@@ -174,6 +220,28 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(Event) error
 				"name": tc.Function.Name, "args": args, "id": tc.ID,
 			}})
 
+			// Plan gate: the model proposes a plan first. If it needs input, pause
+			// for confirmation; the next turn (PlanApproved) proceeds to execute.
+			if tc.Function.Name == ToolPlan {
+				pl := parsePlan(args)
+				lastPlan = pl
+				_ = r.emit(Event{Type: "plan", Data: pl})
+				if pl.NeedsInput && !req.PlanApproved {
+					pendingPlan = pl
+					messages = append(messages, LLMMessage{
+						Role: "tool", ToolCallID: tc.ID, Name: tc.Function.Name,
+						Content: "已向用户提交计划并等待确认，收到确认后再执行。",
+					})
+					continue
+				}
+				// Approved or no input needed: acknowledge and keep going.
+				messages = append(messages, LLMMessage{
+					Role: "tool", ToolCallID: tc.ID, Name: tc.Function.Name,
+					Content: "计划已确认，请继续执行。",
+				})
+				continue
+			}
+
 			// Clarify pauses the loop: emit and stop.
 			if tc.Function.Name == ToolClarify {
 				cl := &Clarification{
@@ -200,15 +268,21 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(Event) error
 				continue
 			}
 
+			toolStart := time.Now()
 			result, attach, err := r.execTool(ctx, tc.Function.Name, args)
+			trace := ToolTrace{Name: tc.Function.Name, Args: args, Elapsed: time.Since(toolStart).Milliseconds()}
 			if err != nil {
 				result = "工具执行失败: " + err.Error()
+				trace.Error = err.Error()
 			}
+			trace.Preview = truncateForUI(result, 300)
+			toolTraces = append(toolTraces, trace)
 			if attach != nil {
 				attachments = append(attachments, attach...)
 			}
 			_ = r.emit(Event{Type: "tool_result", Data: map[string]any{
 				"name": tc.Function.Name, "id": tc.ID, "result": truncateForUI(result, 4000),
+				"elapsed_ms": trace.Elapsed,
 			}})
 			messages = append(messages, LLMMessage{
 				Role: "tool", ToolCallID: tc.ID, Name: tc.Function.Name, Content: result,
@@ -216,14 +290,14 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(Event) error
 			r.persistToolResult(sess.ID, tc, result)
 		}
 
-		if pendingClarify != nil {
+		if pendingClarify != nil || pendingPlan != nil {
 			break
 		}
 	}
 
 	// Persist the assistant's visible answer.
 	status := "done"
-	if pendingClarify != nil {
+	if pendingClarify != nil || pendingPlan != nil {
 		status = "pending"
 	}
 	var attachJSON string
@@ -235,9 +309,32 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(Event) error
 	if answer == "" && pendingClarify != nil {
 		answer = pendingClarify.Question
 	}
+	if answer == "" && pendingPlan != nil {
+		answer = pendingPlan.Summary
+	}
+	var planJSON string
+	if pendingPlan != nil {
+		if b, err := json.Marshal(pendingPlan); err == nil {
+			planJSON = string(b)
+		}
+	}
+	// Also persist a plan the model emitted this turn even if approved.
+	if planJSON == "" && lastPlan != nil {
+		if b, err := json.Marshal(lastPlan); err == nil {
+			planJSON = string(b)
+		}
+	}
+	stats := TurnStats{
+		ElapsedMs:    time.Since(turnStart).Milliseconds(),
+		PromptTokens: promptTok, CompletionTokens: completionTok, TotalTokens: totalTok,
+		Tools: toolTraces,
+	}
 	msg := &ChatMessage{
 		SessionID: sess.ID, Role: MsgAssistant, Content: answer, Reasoning: finalReasoning.String(),
-		Status: status, Attachments: attachJSON,
+		Status: status, Attachments: attachJSON, PlanJSON: planJSON,
+	}
+	if b, err := json.Marshal(stats); err == nil {
+		msg.StatsJSON = string(b)
 	}
 	if err := r.store.DB.Create(msg).Error; err != nil {
 		return err
@@ -252,6 +349,7 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(Event) error
 		}
 	}
 
+	_ = r.emit(Event{Type: "stats", Data: stats})
 	_ = r.emit(Event{Type: "done", Data: map[string]any{
 		"message_id": msg.ID, "status": status,
 	}})
@@ -337,6 +435,54 @@ func (r *Runner) execTool(ctx context.Context, name string, args map[string]any)
 		}
 	}
 	return "", nil, fmt.Errorf("未知工具 %s", name)
+}
+
+// parsePlan decodes the plan tool arguments into a Plan.
+func parsePlan(args map[string]any) *Plan {
+	pl := &Plan{Summary: argStr(args, "summary")}
+	if steps, ok := args["steps"].([]any); ok {
+		for _, s := range steps {
+			switch st := s.(type) {
+			case map[string]any:
+				pl.Steps = append(pl.Steps, PlanStep{
+					Step: argStr(st, "step"), Detail: argStr(st, "detail"),
+				})
+			case string:
+				pl.Steps = append(pl.Steps, PlanStep{Step: st})
+			}
+		}
+	}
+	if b, ok := args["needs_input"].(bool); ok {
+		pl.NeedsInput = b
+	}
+	pl.Question = argStr(args, "question")
+	if c, ok := args["clarify"].(map[string]any); ok {
+		cl := &Clarification{
+			Question:    argStr(c, "question"),
+			Type:        argStr(c, "type"),
+			Placeholder: argStr(c, "placeholder"),
+		}
+		if opts, ok := c["options"].([]any); ok {
+			for _, o := range opts {
+				cl.Options = append(cl.Options, fmt.Sprint(o))
+			}
+		}
+		if b, ok := c["allow_custom"].(bool); ok {
+			cl.AllowCustom = b
+		}
+		if cl.Question == "" {
+			cl.Question = pl.Question
+		}
+		normalizeClarify(cl)
+		pl.Clarify = cl
+		if pl.Question == "" {
+			pl.Question = cl.Question
+		}
+	}
+	if pl.Summary == "" && len(pl.Steps) > 0 {
+		pl.Summary = pl.Steps[0].Step
+	}
+	return pl
 }
 
 // normalizeClarify fills in a sensible type and default options so the client
@@ -512,6 +658,9 @@ func (r *Runner) enabledTools(role *Role) map[string]bool {
 			out[c.Key] = perm && hasPerm(role, "db.schema")
 		case ToolKBQuery:
 			out[c.Key] = hasPerm(role, "kb.read")
+		case ToolPlan, ToolClarify:
+			// Planning and clarification have no side effects; always available.
+			out[c.Key] = true
 		default:
 			out[c.Key] = perm
 		}
@@ -569,9 +718,11 @@ func (r *Runner) systemPrompt(sess *ChatSession) string {
 	if r.role != nil {
 		sb.WriteString("当前用户角色：" + r.role.Name + "。")
 	}
-	sb.WriteString("可以调用工具查询知识库和业务数据库。规则：\n")
+	sb.WriteString("可以调用工具查询知识库和业务数据库。执行流程：先思考、再决策、后执行。规则：\n")
+	sb.WriteString("0. 收到分析类请求先用 plan 工具给出执行计划。如果关键条件（时间范围、类型、口径、字段）不明确，")
+	sb.WriteString("把 needs_input 设为 true 并附上确认问题/选项；用户确认后系统会让你继续，届时不要再调用 plan。\n")
 	sb.WriteString("1. 先用 db_schema 了解表结构，再写只读 SQL；不确定字段时不要臆测。\n")
-	sb.WriteString("2. 查询条件不完整（时间范围、维度、筛选值）时，必须先调用 clarify 询问用户，得到回答后再执行。\n")
+	sb.WriteString("2. 查询条件不完整时通过 plan(needs_input) 或 clarify 询问用户，得到回答后再执行。\n")
 	sb.WriteString("3. 需要图表时调用 chart 生成柱状/折线/饼图。\n")
 	sb.WriteString("4. 回答使用中文，先给结论，再给依据；数据结果以表格或图表呈现。\n")
 	sb.WriteString("5. 知识库问题优先调用 kb_query 并标注引用来源。\n")

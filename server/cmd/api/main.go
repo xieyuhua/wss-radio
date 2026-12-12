@@ -85,6 +85,13 @@ func run() error {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	r.Use(gin.Recovery(), requestLogger())
+	handler.SetUpgradeInfo(handler.UpgradeInfo{
+		Version:        cfg.AppLatestVersion,
+		VersionCode:    cfg.AppLatestVersionCode,
+		DownloadURL:    cfg.AppDownloadURL,
+		ReleaseNotes:   cfg.AppReleaseNotes,
+		MinVersionCode: cfg.AppMinVersionCode,
+	})
 	handler.New(authSvc, recSvc, msgSvc, admins, broker.Presence(), cfg.AdminSecret).RegisterRoutes(r, cfg.JWTSecret)
 
 	// AI assistant module (optional: skipped if PG is unreachable).

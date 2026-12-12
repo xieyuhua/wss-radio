@@ -98,6 +98,7 @@ func (s *Store) seed() error {
 		{Key: ToolKBQuery, Enabled: true},
 		{Key: ToolChart, Enabled: true},
 		{Key: ToolClarify, Enabled: true},
+		{Key: ToolPlan, Enabled: true},
 	}
 	for _, t := range tools {
 		var n int64

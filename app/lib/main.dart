@@ -13,6 +13,8 @@ import 'services/keep_alive_service.dart';
 import 'services/push_service.dart';
 import 'services/recorder_service.dart';
 import 'services/session_store.dart';
+import 'services/upgrade_service.dart';
+import 'widgets/upgrade_dialog.dart';
 
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
@@ -91,11 +93,15 @@ class _Root extends StatefulWidget {
 
 class _RootState extends State<_Root> {
   String? _connectedFor;
+  bool _upgradeChecked = false;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeConnect());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _maybeConnect();
+      _checkUpgrade();
+    });
   }
 
   @override
@@ -125,6 +131,21 @@ class _RootState extends State<_Root> {
     push.init().then((_) {
       push.connect(host: host, userId: session.user?.id);
     });
+  }
+
+  /// Checks for an app update once per launch and prompts if a new build exists.
+  Future<void> _checkUpgrade() async {
+    if (_upgradeChecked) return;
+    _upgradeChecked = true;
+    final session = context.read<SessionStore>();
+    final api = context.read<ApiClient>();
+    try {
+      final dio = api.dio;
+      final result = await UpgradeService(dio).check(session.baseUrl);
+      if (result != null && result.hasUpdate && mounted) {
+        await showUpgradeDialog(context, result);
+      }
+    } catch (_) {}
   }
 
   @override

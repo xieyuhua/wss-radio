@@ -26,8 +26,20 @@ button.primary{background:#2563eb;color:#fff;border:0;border-radius:8px;padding:
 button.primary:hover{background:#1d4ed8}
 button.ghost{background:#eef2ff;color:#4338ca;border:0;border-radius:8px;padding:8px 12px;cursor:pointer;font-size:12px}
 .chat{flex:1;display:flex;flex-direction:column;min-height:0}
-.msgs{flex:1;overflow-y:auto;padding:24px;display:flex;flex-direction:column;gap:18px}
+.msgs{flex:1;overflow-y:auto;padding-left:24px;padding-right:24px;padding-top:24px;padding-bottom:24px;display:flex;flex-direction:column;gap:18px}
 .msg{max-width:880px;width:100%;margin:0 auto}
+.msg.user .role{text-align:right}
+.tools{margin-top:8px;border:1px solid #e5e7eb;border-radius:9px;background:#fafafa;font-size:12px}
+.tools summary{cursor:pointer;padding:7px 11px;color:#6b7280}
+.toolitem{padding:7px 11px;border-top:1px solid #eef2f7}
+.toolitem .tname{color:#334155;font-weight:600;display:flex;justify-content:space-between;gap:10px}
+.toolitem .tprev{color:#64748b;white-space:pre-wrap;word-break:break-all;margin-top:2px}
+.stats{margin-top:8px;font-size:11px;color:#94a3b8;text-align:right}
+.planbox{margin-bottom:10px;border:1px solid #bfdbfe;background:#eff6ff;border-radius:10px;padding:12px;font-size:13px}
+.planbox .ptitle{font-weight:700;color:#1d4ed8;margin-bottom:6px}
+.planbox .psum{color:#334155;margin-bottom:8px}
+.planbox .pstep{padding:4px 0;color:#374151}
+.planbox .pneed{margin-top:8px;padding:8px 10px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;color:#92400e}
 .msg .role{font-size:12px;color:#6b7280;margin-bottom:6px}
 .bubble{background:#fff;border-radius:12px;padding:14px 16px;box-shadow:0 3px 14px rgba(15,23,42,.05);line-height:1.7;white-space:pre-wrap;word-break:break-word}
 .msg.user .bubble{background:#2563eb;color:#fff}
@@ -64,6 +76,9 @@ th{background:#f8fafc;color:#475569;font-weight:600}
 .login input{width:100%}
 .login button{width:100%;margin-top:16px}
 .err{color:#dc2626;font-size:12px;min-height:16px;margin-top:8px}
+/* Mobile drawer helpers: hidden on desktop, enabled in the media query. */
+.side-close{display:none}
+.drawer-mask{display:none}
 .cmask{position:fixed;inset:0;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
 .cmodal{background:#fff;border-radius:14px;padding:20px;width:100%;max-width:440px;box-shadow:0 24px 60px rgba(0,0,0,.3)}
 .cmtitle{font-size:15px;font-weight:700;margin-bottom:8px}
@@ -74,9 +89,10 @@ th{background:#f8fafc;color:#475569;font-weight:600}
 .cmodal input[type=text],.cmodal input:not([type]){width:100%}
 .cmactions{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}
 @media(max-width:760px){
-  .side{position:fixed;left:-280px;top:0;bottom:0;z-index:30;transition:left .2s;box-shadow:4px 0 20px rgba(0,0,0,.3)}
+  .side{position:fixed;left:-280px;top:0;bottom:0;z-index:40;transition:left .2s;box-shadow:4px 0 20px rgba(0,0,0,.3)}
   .side.open{left:0}
-  .side.open::after{content:'';position:fixed;left:264px;top:0;right:0;bottom:0;background:rgba(0,0,0,.35)}
+  .side-close{display:block;position:absolute;right:10px;top:12px;background:rgba(255,255,255,.12);border:0;color:#fff;width:30px;height:30px;border-radius:8px;font-size:16px;cursor:pointer;line-height:1}
+  .drawer-mask{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:35}
   .main{width:100%}
   .top{height:auto;min-height:52px;padding:8px 10px;flex-wrap:wrap;gap:8px}
   .top h1{font-size:15px;width:100%}
@@ -159,7 +175,9 @@ function roleName(k){ return ({admin:'管理员',analyst:'数据分析',ops:'运
 function renderApp(){
   $('#root').innerHTML =
     '<div class="app">' +
+      '<div class="drawer-mask" id="drawerMask"></div>' +
       '<aside class="side" id="side">' +
+        '<button class="side-close" id="sideClose" aria-label="关闭菜单">✕</button>' +
         '<div class="brand">智能助手</div>' +
         '<div class="sec">工作台</div>' +
         '<button class="nav" data-view="chat">对话</button>' +
@@ -187,10 +205,19 @@ function renderApp(){
   $('#who').innerHTML = esc(S.user.display_name || S.user.username) + ' · ' + esc(roleName(S.user.role)) +
     '<br><a href="#" id="logout" style="color:#94a3b8">退出</a>';
   $('#logout').onclick = function(e){ e.preventDefault(); logout(); };
-  $('#menuBtn').onclick = function(){ $('#side').classList.toggle('open'); };
+  // Drawer open/close: toggle both the panel and the tap-to-dismiss mask.
+  function setDrawer(open){
+    var side = $('#side'); var mask = $('#drawerMask');
+    if (!side) return;
+    side.classList.toggle('open', open);
+    if (mask) mask.style.display = (open && window.innerWidth <= 760) ? 'block' : 'none';
+  }
+  $('#menuBtn').onclick = function(){ setDrawer(!$('#side').classList.contains('open')); };
+  var sc = $('#sideClose'); if (sc) sc.onclick = function(){ setDrawer(false); };
+  var mask = $('#drawerMask'); if (mask) mask.onclick = function(){ setDrawer(false); };
   if (window.innerWidth <= 760) $('#menuBtn').style.display = 'inline-block';
   var navs = document.querySelectorAll('.side [data-view]');
-  for (var i=0;i<navs.length;i++){ (function(b){ b.onclick = function(){ switchView(b.getAttribute('data-view')); }; })(navs[i]); }
+  for (var i=0;i<navs.length;i++){ (function(b){ b.onclick = function(){ switchView(b.getAttribute('data-view')); setDrawer(false); }; })(navs[i]); }
   $('#newChat').onclick = newChat;
   renderRoleSelect();
   renderSessions();
@@ -213,7 +240,7 @@ function renderSessions(){
     return '<a class="sess-link'+(s.id===S.sessionId?' active':'')+'" data-id="'+s.id+'">'+esc(s.title||'新会话')+'</a>';
   }).join('');
   var links = el.querySelectorAll('a');
-  for (var i=0;i<links.length;i++){ (function(a){ a.onclick = function(e){ e.preventDefault(); openSession(+a.getAttribute('data-id')); }; })(links[i]); }
+  for (var i=0;i<links.length;i++){ (function(a){ a.onclick = function(e){ e.preventDefault(); openSession(+a.getAttribute('data-id')); var m=$('#drawerMask'); if(m) m.style.display='none'; var s=$('#side'); if(s) s.classList.remove('open'); }; })(links[i]); }
 }
 
 var VIEW_TITLES = {chat:'对话',kb:'知识库',db:'数据源',tools:'技能与工具',mcp:'MCP 服务',users:'用户',llm:'模型配置'};
@@ -237,8 +264,13 @@ function openSession(id){
   api('/sessions/'+id).then(function(data){
     S.sessionId = id;
     S.msgs = data.messages.filter(function(m){ return m.role !== 'tool'; }).map(function(m){
+      var att = null, plan = null, stats = null;
+      try { if (m.attachments) att = JSON.parse(m.attachments); } catch(e){}
+      try { if (m.plan) plan = JSON.parse(m.plan); } catch(e){}
+      try { if (m.stats) stats = JSON.parse(m.stats); } catch(e){}
       return { role:m.role, content:m.content||'', reasoning:m.reasoning||'',
-        attachments: m.attachments ? JSON.parse(m.attachments) : null };
+        attachments: att, plan: plan, stats: stats,
+        tools: (stats && stats.tools) ? stats.tools : [] };
     });
     S.clarify = null; switchView('chat'); renderSessions();
   }).catch(function(e){ alert(e.message); });
@@ -283,17 +315,47 @@ function renderMsgs(){
 
 function bubbleHtml(m, idx){
   var html = '<div class="msg '+(m.role==='user'?'user':'')+'"><div class="role">'+(m.role==='user'?'我':'助手')+'</div>';
+  if (m.plan) html += planHtml(m.plan);
   if (m.reasoning) {
     var open = (idx === S.msgs.length-1) ? ' open' : '';
     html += '<details class="think"'+open+'><summary>思考过程</summary><div class="body">'+esc(m.reasoning)+'</div></details>';
   }
-  html += '<div class="bubble">'+esc(m.content)+'</div>';
-  if (m.tools && m.tools.length) {
-    html += m.tools.map(function(t){ return '<div class="tool">工具 '+esc(t.name)+': '+esc(t.preview)+'</div>'; }).join('');
-  }
+  if (m.content) html += '<div class="bubble">'+esc(m.content)+'</div>';
   if (m.attachments) html += renderAttachments(m.attachments, idx);
+  // Tools are collapsed by default; footer shows total time + tokens.
+  if (m.tools && m.tools.length) {
+    var totalMs = m.tools.reduce(function(a,t){ return a + (t.elapsed_ms||0); }, 0);
+    var items = m.tools.map(function(t){
+      var ms = (t.elapsed_ms!=null ? ' · '+t.elapsed_ms+'ms' : '');
+      return '<div class="toolitem"><div class="tname">🔧 '+esc(t.name)+'<span class="muted">'+ms+'</span></div>' +
+        '<div class="tprev">'+esc(t.preview||'')+'</div></div>';
+    }).join('');
+    html += '<details class="tools"><summary>工具调用 '+m.tools.length+' 次 · 共 '+totalMs+'ms</summary>'+items+'</details>';
+  }
+  if (m.stats) {
+    var s = m.stats;
+    html += '<div class="stats">耗时 '+fmtMs(s.elapsed_ms)+
+      ' · token '+ (s.total_tokens||0) +'（输入 '+(s.prompt_tokens||0)+' / 输出 '+(s.completion_tokens||0)+'）</div>';
+  }
   html += '</div>';
   return html;
+}
+
+function fmtMs(ms){
+  if (ms == null) return '-';
+  if (ms < 1000) return ms + 'ms';
+  return (ms/1000).toFixed(1) + 's';
+}
+
+// planHtml renders the proposed execution plan (think → decide → execute).
+function planHtml(pl){
+  if (!pl) return '';
+  var steps = (pl.steps||[]).map(function(s,i){
+    return '<div class="pstep"><b>'+(i+1)+'.</b> '+esc(s.step)+(s.detail?'<div class="muted">'+esc(s.detail)+'</div>':'')+'</div>';
+  }).join('');
+  return '<div class="planbox"><div class="ptitle">执行计划</div>' +
+    '<div class="psum">'+esc(pl.summary||'')+'</div>' + steps +
+    (pl.needs_input ? '<div class="pneed">需要你确认：'+esc(pl.question||'')+'</div>' : '') + '</div>';
 }
 
 function renderAttachments(atts, idx){
@@ -471,16 +533,24 @@ function send(){
 }
 
 function streamChat(input, originInput){
+  return streamChatWith(input, originInput, false, '');
+}
+
+function streamChatWith(input, originInput, planApproved, extra){
   if (S.streaming) return;
   S.streaming = true;
-  var assistant = {role:'assistant', content:'', reasoning:'', tools:[], attachments:null};
+  var assistant = {role:'assistant', content:'', reasoning:'', tools:[], attachments:null, stats:null, plan:null};
   S.msgs.push(assistant);
   var clarifyPending = null;
+  // When approving a plan, fold the user's chosen condition into the input so
+  // the model sees it even though plan_approved short-circuits planning.
+  var sendInput = extra ? (input + ' （用户确认：' + extra + '）') : input;
 
   fetch('/api/agent/chat', {
     method:'POST',
     headers:{'Content-Type':'application/json','Authorization':'Bearer '+S.token},
-    body: JSON.stringify({session_id:S.sessionId, role_key:S.roleKey, input:input, clarify_answer: originInput ? input : ''})
+    body: JSON.stringify({session_id:S.sessionId, role_key:S.roleKey, input:sendInput,
+      clarify_answer: originInput ? sendInput : '', plan_approved: !!planApproved})
   }).then(function(resp){
     if (!resp.ok || !resp.body) throw new Error('HTTP ' + resp.status);
     var reader = resp.body.getReader(); var decoder = new TextDecoder(); var buf = '';
@@ -505,23 +575,94 @@ function streamChat(input, originInput){
     assistant.content += '\n[错误] ' + e.message; renderMsgs();
   }).then(function(){
     S.streaming = false;
-    if (clarifyPending) {
+    // Handle a plan that requires confirmation.
+    var planPending = (assistant && assistant.plan && assistant.plan.needs_input) ? assistant.plan : null;
+    if (planPending) {
+      S.plan = Object.assign({originInput: input}, planPending);
+      if (assistant && !assistant.content) assistant.content = planPending.summary || '';
+      renderMsgs();
+      openPlanModal(planPending, input);
+    } else if (clarifyPending) {
       S.clarify = Object.assign({originInput: input}, clarifyPending);
       if (assistant && !assistant.content) assistant.content = clarifyPending.question;
+      renderMsgs();
+    } else {
+      renderMsgs();
     }
-    renderMsgs();
     loadSessions().then(renderSessions);
   });
+}
+
+// openPlanModal shows the plan and asks the user to approve or supply input.
+function openPlanModal(pl, originInput){
+  if (document.getElementById('clarifyMask')) return;
+  var steps = (pl.steps||[]).map(function(s,i){
+    return '<div class="planbox" style="margin:6px 0"><b>'+(i+1)+'.</b> '+esc(s.step)+
+      (s.detail?'<div class="muted">'+esc(s.detail)+'</div>':'')+'</div>';
+  }).join('');
+  var cl = pl.clarify || null;
+  var need = '';
+  if (pl.needs_input) {
+    if (cl && (cl.type==='single'||cl.type==='multiple') && cl.options && cl.options.length) {
+      need = '<div class="cmq">'+esc(pl.question||cl.question||'请确认')+'</div>' +
+        (cl.type==='single'
+          ? cl.options.map(function(o,i){ return '<label class="opt"><input type="radio" name="pl" value="'+esc(o)+'"'+(i===0?' checked':'')+'> '+esc(o)+'</label>'; }).join('')
+          : cl.options.map(function(o){ return '<label class="opt"><input type="checkbox" name="pl" value="'+esc(o)+'"> '+esc(o)+'</label>'; }).join(''));
+    } else if (cl && cl.type==='confirm') {
+      need = '<div class="cmq">'+esc(pl.question||cl.question||'是否继续？')+'</div>';
+    } else {
+      need = '<div class="cmq">'+esc(pl.question||'请补充条件')+'</div><input id="plText" placeholder="'+esc((cl&&cl.placeholder)||'输入')+'" style="width:100%">';
+    }
+  }
+  var mask = document.createElement('div');
+  mask.id = 'clarifyMask';
+  mask.className = 'cmask';
+  mask.innerHTML = '<div class="cmodal"><div class="cmtitle">执行计划</div>' +
+    '<div class="cmq">'+esc(pl.summary||'')+'</div>' + steps + need +
+    '<div class="cmactions"><button class="ghost" id="plCancel">取消</button>' +
+    '<button class="primary" id="plOk">' + (pl.needs_input ? '确认并执行' : '开始执行') + '</button></div></div>';
+  document.body.appendChild(mask);
+  var close = function(){ mask.remove(); };
+  document.getElementById('plCancel').onclick = function(){ close(); S.plan = null; renderMsgs(); };
+  document.getElementById('plOk').onclick = function(){
+    var extra = '';
+    var single = mask.querySelector('input[name="pl"]:checked');
+    if (single) extra = single.value;
+    if (!extra) {
+      var boxes = mask.querySelectorAll('input[name="pl"]:checked');
+      if (boxes.length) {
+        var arr=[]; for (var i=0;i<boxes.length;i++) arr.push(boxes[i].value); extra = arr.join('、');
+      }
+    }
+    var txt = document.getElementById('plText');
+    if (txt && txt.value.trim()) extra = extra ? extra + '；' + txt.value.trim() : txt.value.trim();
+    close();
+    // Continue the SAME turn with the plan approved.
+    resumeWithPlan(originInput || '', extra);
+  };
+}
+
+// resumeWithPlan re-issues the original input with plan_approved=true so the
+// model proceeds straight to execution instead of planning again.
+function resumeWithPlan(originInput, extra){
+  var input = originInput || '';
+  if (extra) {
+    S.msgs.push({role:'user', content:'（确认条件）'+extra});
+  }
+  renderMsgs();
+  streamChatWith(input, '', true, extra);
 }
 
 function handleEvent(ev, assistant){
   if (ev.type === 'reasoning') assistant.reasoning += (ev.data||'');
   else if (ev.type === 'text') assistant.content += (ev.data||'');
+  else if (ev.type === 'plan') { assistant.plan = ev.data; }
+  else if (ev.type === 'stats') { assistant.stats = ev.data; if (ev.data && ev.data.tools) assistant.tools = ev.data.tools; }
   else if (ev.type === 'tool_start') assistant.tools.push({name:ev.data.name, preview:'调用中…'});
   else if (ev.type === 'tool_result') {
     var r = ev.data.result || ''; var preview = r.length>120 ? r.slice(0,120)+'…' : r;
-    var t = null; for (var i=0;i<assistant.tools.length;i++){ if (assistant.tools[i].name===ev.data.name) { t=assistant.tools[i]; break; } }
-    if (t) t.preview = preview; else assistant.tools.push({name:ev.data.name, preview:preview});
+    var t = null; for (var i=0;i<assistant.tools.length;i++){ if (assistant.tools[i].name===ev.data.name && !assistant.tools[i].elapsed_ms) { t=assistant.tools[i]; break; } }
+    if (t) { t.preview = preview; t.elapsed_ms = ev.data.elapsed_ms; } else assistant.tools.push({name:ev.data.name, preview:preview, elapsed_ms:ev.data.elapsed_ms});
   } else if (ev.type === 'error') assistant.content += '\n[错误] ' + ev.data;
 }
 
@@ -724,6 +865,14 @@ function renderLLM(el){
     }).catch(function(e){ $('#lmStatus').textContent='失败: '+e.message; });
   };
 }
+
+// Reset the mobile drawer when the viewport grows back to desktop.
+window.addEventListener('resize', function(){
+  if (window.innerWidth > 760) {
+    var m = $('#drawerMask'); if (m) m.style.display = 'none';
+    var s = $('#side'); if (s) s.classList.remove('open');
+  }
+});
 
 if (S.token) boot(); else renderLogin();
 </script>

@@ -102,6 +102,10 @@ type ChatMessage struct {
 	ToolResult string `gorm:"type:text" json:"tool_result,omitempty"`
 	// Attachments is JSON (tables/charts) for UI rendering.
 	Attachments string    `gorm:"type:text" json:"attachments,omitempty"`
+	// PlanJSON persists the proposed execution plan so history can render it.
+	PlanJSON string `gorm:"type:text" json:"plan,omitempty"`
+	// StatsJSON persists elapsed/token usage for the turn footer.
+	StatsJSON string `gorm:"type:text" json:"stats,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
 }
 

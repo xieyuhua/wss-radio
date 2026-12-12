@@ -33,6 +33,9 @@ class ApiClient {
   set baseUrl(String value) => _dio.options.baseUrl = value;
   String get baseUrl => _dio.options.baseUrl;
 
+  /// Exposes the configured Dio for auxiliary services (e.g. upgrade check).
+  Dio get dio => _dio;
+
   // ---------- Auth ----------
 
   Future<(String token, User user)> register(String email, String password) async {

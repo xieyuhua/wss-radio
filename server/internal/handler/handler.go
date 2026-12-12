@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 
@@ -30,6 +31,11 @@ func New(auth *service.AuthService, recs *service.RecordingService, msgs *servic
 
 func (h *Handler) RegisterRoutes(r *gin.Engine, jwtSecret string) {
 	r.GET("/healthz", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"status": "ok"}) })
+	r.GET("/api/v1/app/upgrade", h.appUpgrade)
+	// Serve built APKs for the in-app update download. Enable with APK_DIR env.
+	if dir := strings.TrimSpace(os.Getenv("APK_DIR")); dir != "" {
+		r.Static("/dist", dir)
+	}
 
 	v1 := r.Group("/api/v1")
 	{

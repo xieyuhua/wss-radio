@@ -219,7 +219,7 @@ func (h *HTTPHandler) createSession(c *gin.Context) {
 	if req.RoleKey == "" {
 		req.RoleKey = c.GetString("role")
 	}
-	sess := &ChatSession{UserID: uid(c), RoleKey: req.RoleKey, Title: req.Title}
+	sess := &ChatSession{UserID: uid(c), RoleKey: req.RoleKey, Title: cleanText(req.Title)}
 	if err := h.store.DB.Create(sess).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -254,6 +254,7 @@ func (h *HTTPHandler) chat(c *gin.Context) {
 		RoleKey       string `json:"role_key"`
 		Input         string `json:"input"`
 		ClarifyAnswer string `json:"clarify_answer"`
+		PlanApproved  bool   `json:"plan_approved"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Input) == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "输入不能为空"})
@@ -290,7 +291,7 @@ func (h *HTTPHandler) chat(c *gin.Context) {
 
 	if err := runner.Run(c.Request.Context(), RunRequest{
 		SessionID: req.SessionID, UserID: uid(c), RoleKey: req.RoleKey,
-		UserInput: req.Input, ClarifyAnswer: req.ClarifyAnswer,
+		UserInput: req.Input, ClarifyAnswer: req.ClarifyAnswer, PlanApproved: req.PlanApproved,
 	}, emit); err != nil {
 		_ = emit(Event{Type: "error", Data: err.Error()})
 	}
@@ -328,7 +329,7 @@ func (h *HTTPHandler) createKB(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "名称不能为空"})
 		return
 	}
-	kb := &KnowledgeBase{Name: req.Name, Description: req.Description, AllowedRoles: req.AllowedRoles}
+	kb := &KnowledgeBase{Name: cleanText(req.Name), Description: cleanText(req.Description), AllowedRoles: req.AllowedRoles}
 	if err := h.store.DB.Create(kb).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -346,7 +347,7 @@ func (h *HTTPHandler) uploadDoc(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "内容不能为空"})
 		return
 	}
-	docID, err := h.kb.IngestText(c.Request.Context(), id, req.Title, "text", req.Content)
+	docID, err := h.kb.IngestText(c.Request.Context(), id, cleanText(req.Title), "text", cleanTextKeepSpace(req.Content))
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -392,7 +393,7 @@ func (h *HTTPHandler) createDataSource(c *gin.Context) {
 	if req.ReadOnly != nil {
 		readOnly = *req.ReadOnly
 	}
-	src := &DataSource{Name: req.Name, Driver: req.Driver, DSN: req.DSN, ReadOnly: readOnly,
+	src := &DataSource{Name: cleanText(req.Name), Driver: req.Driver, DSN: req.DSN, ReadOnly: readOnly,
 		Enabled: true, AllowedRoles: req.AllowedRoles}
 	if err := h.store.DB.Create(src).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -478,7 +479,7 @@ func (h *HTTPHandler) upsertSkill(c *gin.Context) {
 	if req.Enabled != nil {
 		enabled = *req.Enabled
 	}
-	skill := Skill{Key: req.Key, Name: req.Name, Description: req.Description, Body: req.Body,
+	skill := Skill{Key: req.Key, Name: cleanText(req.Name), Description: cleanText(req.Description), Body: cleanTextKeepSpace(req.Body),
 		AllowedRoles: req.AllowedRoles, Enabled: enabled}
 	if req.ID > 0 {
 		skill.ID = req.ID
@@ -541,7 +542,7 @@ func (h *HTTPHandler) upsertMCP(c *gin.Context) {
 	if req.Enabled != nil {
 		enabled = *req.Enabled
 	}
-	m := MCPServer{Name: req.Name, Transport: req.Transport, Endpoint: req.Endpoint,
+	m := MCPServer{Name: cleanText(req.Name), Transport: req.Transport, Endpoint: req.Endpoint,
 		Args: req.Args, EnvJSON: req.EnvJSON, Enabled: enabled, AllowedRoles: req.AllowedRoles}
 	if m.Transport == "" {
 		m.Transport = "stdio"
@@ -674,8 +675,8 @@ func (h *HTTPHandler) createUser(c *gin.Context) {
 		return
 	}
 	hash, _ := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
-	u := &AgentUser{Username: req.Username, PasswordHash: string(hash),
-		DisplayName: req.DisplayName, Role: req.Role, Enabled: true}
+	u := &AgentUser{Username: cleanText(req.Username), PasswordHash: string(hash),
+		DisplayName: cleanText(req.DisplayName), Role: req.Role, Enabled: true}
 	if u.DisplayName == "" {
 		u.DisplayName = req.Username
 	}

@@ -80,6 +80,7 @@ class AgentService extends ChangeNotifier {
     required String roleKey,
     required String input,
     String clarifyAnswer = '',
+    bool planApproved = false,
   }) async* {
     final response = await _dio.post<ResponseBody>(
       '/api/agent/chat',
@@ -88,6 +89,7 @@ class AgentService extends ChangeNotifier {
         'role_key': roleKey,
         'input': input,
         'clarify_answer': clarifyAnswer,
+        'plan_approved': planApproved,
       },
       options: Options(
         headers: _auth,

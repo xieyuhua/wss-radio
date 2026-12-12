@@ -10,12 +10,14 @@ import '../services/session_store.dart';
 
 /// A lightweight message shown in the agent chat.
 class _Msg {
-  _Msg({required this.role, this.content = '', this.reasoning = '', this.attachments});
+  _Msg({required this.role, this.content = '', this.reasoning = ''});
   final String role; // user | assistant
   String content;
   String reasoning;
   List<Map<String, dynamic>>? attachments;
   final List<Map<String, dynamic>> tools = [];
+  Map<String, dynamic>? stats; // elapsed/tokens/tools from server
+  Map<String, dynamic>? plan;  // proposed execution plan
 }
 
 class AgentPage extends StatefulWidget {
@@ -110,14 +112,30 @@ class _AgentPageState extends State<AgentPage> {
         _sessionId = id;
         _msgs
           ..clear()
-          ..addAll(msgs.where((m) => m['role'] != 'tool').map((m) => _Msg(
-                role: m['role'] as String,
-                content: m['content'] as String? ?? '',
-                reasoning: m['reasoning'] as String? ?? '',
-                attachments: m['attachments'] != null && (m['attachments'] as String).isNotEmpty
-                    ? (jsonDecode(m['attachments'] as String) as List).cast<Map<String, dynamic>>()
-                    : null,
-              )));
+          ..addAll(msgs.where((m) => m['role'] != 'tool').map((m) {
+            final msg = _Msg(
+              role: m['role'] as String,
+              content: m['content'] as String? ?? '',
+              reasoning: m['reasoning'] as String? ?? '',
+            );
+            final att = m['attachments'] as String?;
+            if (att != null && att.isNotEmpty) {
+              msg.attachments = (jsonDecode(att) as List).cast<Map<String, dynamic>>();
+            }
+            final plan = m['plan'] as String?;
+            if (plan != null && plan.isNotEmpty) {
+              msg.plan = (jsonDecode(plan) as Map).cast<String, dynamic>();
+            }
+            final stats = m['stats'] as String?;
+            if (stats != null && stats.isNotEmpty) {
+              msg.stats = (jsonDecode(stats) as Map).cast<String, dynamic>();
+              final tools = msg.stats!['tools'];
+              if (tools is List) {
+                msg.tools.addAll(tools.map((e) => (e as Map).cast<String, dynamic>()));
+              }
+            }
+            return msg;
+          }));
         _clarify = null;
       });
     } catch (e) {
@@ -129,11 +147,21 @@ class _AgentPageState extends State<AgentPage> {
     final text = _input.text.trim();
     if (text.isEmpty || _streaming) return;
     _input.clear();
+    await _runTurn(text, clarifyAnswer: clarifyAnswer);
+  }
 
+  /// Runs one turn. When [planApproved] the server skips the plan gate.
+  Future<void> _runTurn(String text,
+      {String? clarifyAnswer, bool planApproved = false, String extra = ''}) async {
+    if (_streaming) return;
+    (String, String)? pendingResume;
     final isClarify = clarifyAnswer != null && _clarify != null;
     _clarify = null;
+    final shown = isClarify
+        ? '（补充）$clarifyAnswer'
+        : (extra.isNotEmpty ? '$text （已确认：$extra）' : text);
     setState(() {
-      _msgs.add(_Msg(role: 'user', content: isClarify ? '（补充）$clarifyAnswer' : text));
+      _msgs.add(_Msg(role: 'user', content: shown));
       _streaming = true;
     });
 
@@ -145,12 +173,14 @@ class _AgentPageState extends State<AgentPage> {
       if (_sessionId == 0) {
         _sessionId = await _svc.createSession(_roleKey);
       }
+      final sendInput = extra.isNotEmpty ? '$text （用户确认：$extra）' : text;
       Map<String, dynamic>? pendingClarify;
       await for (final ev in _svc.chat(
         sessionId: _sessionId,
         roleKey: _roleKey,
-        input: isClarify ? clarifyAnswer : text,
+        input: isClarify ? clarifyAnswer : sendInput,
         clarifyAnswer: isClarify ? clarifyAnswer : '',
+        planApproved: planApproved,
       )) {
         if (!mounted) continue;
         switch (ev.type) {
@@ -158,27 +188,58 @@ class _AgentPageState extends State<AgentPage> {
             assistant.content += (ev.data as String? ?? '');
           case 'reasoning':
             assistant.reasoning += (ev.data as String? ?? '');
+          case 'plan':
+            assistant.plan = (ev.data as Map).cast<String, dynamic>();
+          case 'stats':
+            assistant.stats = (ev.data as Map).cast<String, dynamic>();
+            final st = ev.data['tools'];
+            if (st is List) {
+              assistant.tools
+                ..clear()
+                ..addAll(st.map((e) => (e as Map).cast<String, dynamic>()));
+            }
           case 'tool_start':
             assistant.tools.add({'name': ev.data['name'], 'preview': '调用中…'});
           case 'tool_result':
             final r = (ev.data['result'] as String? ?? '');
             final preview = r.length > 100 ? '${r.substring(0, 100)}…' : r;
-            final existing = assistant.tools.where((t) => t['name'] == ev.data['name']).toList();
+            final existing =
+                assistant.tools.where((t) => t['name'] == ev.data['name']).toList();
             if (existing.isNotEmpty) {
               existing.first['preview'] = preview;
+              existing.first['elapsed_ms'] = ev.data['elapsed_ms'];
             } else {
-              assistant.tools.add({'name': ev.data['name'], 'preview': preview});
+              assistant.tools.add({
+                'name': ev.data['name'],
+                'preview': preview,
+                'elapsed_ms': ev.data['elapsed_ms'],
+              });
             }
           case 'clarify':
             pendingClarify = (ev.data as Map).cast<String, dynamic>();
           case 'error':
-            assistant.content += '\n[错误] ${ev.data}';
+            assistant.content += ' [错误] ${ev.data}';
         }
         setState(() {});
         _scrollDown();
       }
       final pending = pendingClarify;
-      if (pending != null && mounted) {
+      final plan = assistant.plan;
+      if (plan != null && plan['needs_input'] == true && !planApproved && mounted) {
+        if (assistant.content.isEmpty) {
+          assistant.content = plan['summary'] as String? ?? '';
+        }
+        _scrollDown();
+        final result = await showDialog<_PlanResult>(
+          context: context,
+          builder: (_) => _PlanDialog(plan: plan),
+        );
+        if (result != null && result.approved && mounted) {
+          // Defer until _streaming is cleared (see finally), otherwise the
+          // guard at the top of _runTurn would drop this call.
+          pendingResume = (text, result.extra);
+        }
+      } else if (pending != null && mounted) {
         setState(() {
           _clarify = pending;
           if (assistant.content.isEmpty) {
@@ -187,12 +248,17 @@ class _AgentPageState extends State<AgentPage> {
         });
       }
     } catch (e) {
-      assistant.content += '\n[错误] $e';
+      assistant.content += ' [错误] $e';
     } finally {
       if (mounted) {
         setState(() => _streaming = false);
         _loadMeta();
       }
+    }
+    // Resume the same turn with the approved plan, now that streaming is off.
+    final resume = pendingResume;
+    if (resume != null && mounted) {
+      await _runTurn(resume.$1, planApproved: true, extra: resume.$2);
     }
   }
 
@@ -487,17 +553,16 @@ class _Bubble extends StatelessWidget {
                   ],
                 ),
               ),
+            if (msg.plan != null) _PlanBox(plan: msg.plan!),
             if (msg.content.isNotEmpty)
               SelectableText(
                 msg.content,
                 style: TextStyle(fontSize: 14, height: 1.5, color: isUser ? Colors.white : Colors.black87),
               ),
-            ...msg.tools.map((t) => Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text('🔧 ${t['name']}: ${t['preview']}',
-                      style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                )),
             if (msg.attachments != null) _Attachments(atts: msg.attachments!),
+            // Tools collapsed by default; footer shows time + tokens.
+            if (msg.tools.isNotEmpty) _ToolPanel(tools: msg.tools),
+            if (msg.stats != null) _StatsLine(stats: msg.stats!),
           ],
         ),
       ),
@@ -855,6 +920,273 @@ class _ClarifyDialogState extends State<_ClarifyDialog> {
                 child: const Text('确认'),
               ),
             ],
+    );
+  }
+}
+
+/// Result of the plan confirmation dialog.
+class _PlanResult {
+  _PlanResult({required this.approved, this.extra = ''});
+  final bool approved;
+  final String extra;
+}
+
+class _PlanDialog extends StatefulWidget {
+  const _PlanDialog({required this.plan});
+  final Map<String, dynamic> plan;
+  @override
+  State<_PlanDialog> createState() => _PlanDialogState();
+}
+
+class _PlanDialogState extends State<_PlanDialog> {
+  final _text = TextEditingController();
+  String? _single;
+  final Set<String> _multi = {};
+
+  Map<String, dynamic>? get _clarify =>
+      (widget.plan['clarify'] as Map?)?.cast<String, dynamic>();
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  String _extra() {
+    final cl = _clarify;
+    final type = cl?['type'] as String? ?? 'text';
+    if (type == 'single') return _single ?? _text.text.trim();
+    if (type == 'multiple') {
+      final parts = [..._multi];
+      if (_text.text.trim().isNotEmpty) parts.add(_text.text.trim());
+      return parts.join('、');
+    }
+    return _text.text.trim();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pl = widget.plan;
+    final needs = pl['needs_input'] == true;
+    final cl = _clarify;
+    final steps = (pl['steps'] as List?) ?? [];
+    final opts = (cl?['options'] as List?)?.cast<String>() ?? [];
+
+    Widget input;
+    if (!needs) {
+      input = const SizedBox.shrink();
+    } else if (cl != null &&
+        (cl['type'] == 'single' || cl['type'] == 'multiple') &&
+        opts.isNotEmpty) {
+      final isSingle = cl['type'] == 'single';
+      input = Column(
+        mainAxisSize: MainAxisSize.min,
+        children: opts.map((o) {
+          if (isSingle) {
+            return RadioListTile<String>(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: Text(o),
+              value: o,
+              groupValue: _single,
+              onChanged: (v) => setState(() => _single = v),
+            );
+          }
+          return CheckboxListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            title: Text(o),
+            value: _multi.contains(o),
+            onChanged: (v) => setState(() {
+              if (v == true) {
+                _multi.add(o);
+              } else {
+                _multi.remove(o);
+              }
+            }),
+          );
+        }).toList(),
+      );
+    } else if (cl != null && cl['type'] == 'confirm') {
+      input = const Padding(
+        padding: EdgeInsets.symmetric(vertical: 6),
+        child: Text('请确认是否按此计划执行', style: TextStyle(fontSize: 13)),
+      );
+    } else {
+      input = TextField(
+        controller: _text,
+        minLines: 1,
+        maxLines: 3,
+        decoration: InputDecoration(
+          hintText: (cl?['placeholder'] as String?) ?? '补充条件',
+          isDense: true,
+          border: const OutlineInputBorder(),
+        ),
+      );
+    }
+
+    return AlertDialog(
+      title: const Text('执行计划'),
+      content: SizedBox(
+        width: 440,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if ((pl['summary'] as String?)?.isNotEmpty == true)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Text(pl['summary'] as String,
+                      style: const TextStyle(fontWeight: FontWeight.w600)),
+                ),
+              ...steps.asMap().entries.map((e) {
+                final s = (e.value as Map).cast<String, dynamic>();
+                final detail = (s['detail'] as String?) ?? '';
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Text(
+                    '${e.key + 1}. ${s['step']}${detail.isNotEmpty ? '\n   $detail' : ''}',
+                    style: const TextStyle(fontSize: 13, height: 1.5),
+                  ),
+                );
+              }),
+              if (needs) ...[
+                const Divider(height: 22),
+                Text((pl['question'] as String?) ?? '请补充条件',
+                    style: const TextStyle(fontSize: 13, color: Colors.deepOrange)),
+                const SizedBox(height: 8),
+                input,
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, _PlanResult(approved: false)),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _PlanResult(approved: true, extra: _extra())),
+          child: Text(needs ? '确认并执行' : '开始执行'),
+        ),
+      ],
+    );
+  }
+}
+
+class _PlanBox extends StatelessWidget {
+  const _PlanBox({required this.plan});
+  final Map<String, dynamic> plan;
+
+  @override
+  Widget build(BuildContext context) {
+    final steps = (plan['steps'] as List?) ?? [];
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFEFF6FF),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFBFDBFE)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('执行计划',
+              style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1D4ED8), fontSize: 13)),
+          if ((plan['summary'] as String?)?.isNotEmpty == true)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(plan['summary'] as String, style: const TextStyle(fontSize: 12.5)),
+            ),
+          ...steps.asMap().entries.map((e) {
+            final s = (e.value as Map).cast<String, dynamic>();
+            return Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Text('${e.key + 1}. ${s['step']}',
+                  style: const TextStyle(fontSize: 12.5, color: Color(0xFF374151))),
+            );
+          }),
+          if (plan['needs_input'] == true)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text('需要确认：${plan['question'] ?? ''}',
+                  style: const TextStyle(fontSize: 12, color: Color(0xFF92400E))),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ToolPanel extends StatelessWidget {
+  const _ToolPanel({required this.tools});
+  final List<Map<String, dynamic>> tools;
+
+  @override
+  Widget build(BuildContext context) {
+    final totalMs = tools.fold<int>(0, (a, t) => a + ((t['elapsed_ms'] as num?)?.toInt() ?? 0));
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFAFAFA),
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: const Color(0xFFE5E7EB)),
+      ),
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          tilePadding: const EdgeInsets.symmetric(horizontal: 11),
+          childrenPadding: const EdgeInsets.only(bottom: 6),
+          dense: true,
+          title: Text('工具调用 ${tools.length} 次 · 共 ${totalMs}ms',
+              style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
+          children: tools.map((t) {
+            final ms = (t['elapsed_ms'] as num?)?.toInt();
+            final preview = t['preview'];
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(11, 4, 11, 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('工具 ${t['name']}',
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                      if (ms != null)
+                        Text('${ms}ms', style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                    ],
+                  ),
+                  if (preview != null)
+                    Text('$preview', style: const TextStyle(fontSize: 11, color: Color(0xFF64748B))),
+                ],
+              ),
+            );
+          }).toList(),
+        ),
+      ),
+    );
+  }
+}
+
+class _StatsLine extends StatelessWidget {
+  const _StatsLine({required this.stats});
+  final Map<String, dynamic> stats;
+
+  @override
+  Widget build(BuildContext context) {
+    final ms = (stats['elapsed_ms'] as num?)?.toInt() ?? 0;
+    final total = (stats['total_tokens'] as num?)?.toInt() ?? 0;
+    final prompt = (stats['prompt_tokens'] as num?)?.toInt() ?? 0;
+    final completion = (stats['completion_tokens'] as num?)?.toInt() ?? 0;
+    final t = ms < 1000 ? '${ms}ms' : '${(ms / 1000).toStringAsFixed(1)}s';
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Text('耗时 $t · token $total（输入 $prompt / 输出 $completion）',
+          style: const TextStyle(fontSize: 10.5, color: Color(0xFF94A3B8))),
     );
   }
 }
