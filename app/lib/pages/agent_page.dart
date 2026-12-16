@@ -10,6 +10,7 @@ import 'package:record/record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/agent_service.dart';
+import '../services/asr_stream_service.dart';
 import '../services/session_store.dart';
 import '../widgets/agent_composer_sheet.dart';
 import '../widgets/agent_empty_view.dart';
@@ -284,16 +285,17 @@ class _AgentPageState extends State<AgentPage> {
     });
   }
 
-  // ---- realtime voice dictation ----
-  // While recording, PCM is streamed and cut into ~3s windows. Each window is
-  // sent to the server ASR as it completes, so text appears as you speak.
+  // ---- realtime voice dictation (WebSocket streaming, cc-haha voice_stream) ----
+  // PCM16 frames flow over one WebSocket while recording; interim text
+  // replaces the live preview and each TranscriptEndpoint commits a segment.
   StreamSubscription<Uint8List>? _voiceSub;
-  final BytesBuilder _voiceBuf = BytesBuilder(copy: false);
-  static const int _asrWindowBytes = 16000 * 2 * 3; // 3s of 16k mono PCM16
-  bool _asrBusy = false;
+  AsrStreamService? _asrStream;
+  // Committed text before the current utterance + live interim preview.
+  String _voiceCommitted = '';
+  String _voiceInterim = '';
 
-  /// Starts or stops realtime voice dictation. Recognized text streams into the
-  /// input box while recording; on stop the tail is flushed and transcribed.
+  /// Starts or stops realtime voice dictation. Interim text appears in the
+  /// input box immediately and is refined as the user speaks.
   Future<void> _toggleVoice() async {
     if (_transcribing) return;
     if (_recording) {
@@ -303,11 +305,9 @@ class _AgentPageState extends State<AgentPage> {
       try {
         final path = await _voiceRecorder.stop();
         setState(() => _transcribing = true);
-        // Flush the tail that did not fill a full window.
-        if (_voiceBuf.isNotEmpty) {
-          final tail = _voiceBuf.takeBytes();
-          await _sendVoiceWindow(tail, finalWindow: true);
-        }
+        await _asrStream?.close();
+        _asrStream = null;
+        _applyVoiceText();
         if (path != null) {
           try {
             await File(path).delete();
@@ -321,23 +321,40 @@ class _AgentPageState extends State<AgentPage> {
       return;
     }
 
-    // Start a streamed capture; a file sink is unnecessary for dictation.
+    // Start streaming capture + a WebSocket transcriber.
     try {
       if (!await _voiceRecorder.hasPermission()) {
         _snack('需要麦克风权限');
         return;
       }
-      _voiceBuf.clear();
-      final stream = await _voiceRecorder.startStream(const RecordConfig(
+      final stream = AsrStreamService(_svc);
+      stream.onText = (text, isFinal) {
+        if (!mounted) return;
+        if (isFinal) {
+          if (_voiceInterim.isNotEmpty) {
+            _voiceCommitted = _joinVoice(_voiceCommitted, _voiceInterim);
+          }
+          _voiceInterim = '';
+        } else {
+          _voiceInterim = text;
+        }
+        _applyVoiceText();
+      };
+      stream.onError = (e) {
+        if (mounted) _snack('语音识别: $e');
+      };
+      await stream.connect();
+      _asrStream = stream;
+      _voiceCommitted = '';
+      _voiceInterim = '';
+
+      final audio = await _voiceRecorder.startStream(const RecordConfig(
         encoder: AudioEncoder.pcm16bits,
         sampleRate: 16000,
         numChannels: 1,
       ));
-      _voiceSub = stream.listen((data) {
-        _voiceBuf.add(data);
-        if (_voiceBuf.length >= _asrWindowBytes) {
-          _sendVoiceWindow(_voiceBuf.takeBytes());
-        }
+      _voiceSub = audio.listen((data) {
+        stream.addPcm(data);
       }, onError: (Object e) {
         _snack('录音错误: $e');
         setState(() => _recording = false);
@@ -345,54 +362,27 @@ class _AgentPageState extends State<AgentPage> {
       setState(() => _recording = true);
     } catch (e) {
       _snack('无法开始录音: $e');
+      await _asrStream?.close();
+      _asrStream = null;
     }
   }
 
-  /// Transcribes one PCM window and appends the text to the input box.
-  /// Windows are processed one at a time to preserve word order.
-  Future<void> _sendVoiceWindow(List<int> pcm, {bool finalWindow = false}) async {
-    if (pcm.length < 3200) return; // < 0.1s, skip noise
-    // Serialize: wait for any in-flight request so text stays ordered.
-    while (_asrBusy) {
-      await Future<void>.delayed(const Duration(milliseconds: 60));
-    }
-    _asrBusy = true;
-    try {
-      final wav = _pcmToWav(pcm);
-      final text = await _svc.transcribe(wav, filename: 'clip.wav', lang: 'zh');
-      if (!mounted || text.isEmpty) return;
-      final existing = _input.text;
-      final joiner = existing.isEmpty
-          ? ''
-          : (existing.endsWith(' ') || existing.endsWith('\n') ? '' : ' ');
-      setState(() {
-        _input.text = '$existing$joiner$text';
-        _input.selection = TextSelection.collapsed(offset: _input.text.length);
-      });
-    } catch (e) {
-      if (finalWindow) _snack('语音识别失败: $e');
-    } finally {
-      _asrBusy = false;
-    }
+  static String _joinVoice(String a, String b) {
+    if (a.isEmpty) return b;
+    if (b.isEmpty) return a;
+    return '$a$b';
   }
 
-  /// Wraps raw 16k/mono PCM16 in a WAV header so ASR servers can decode it.
-  List<int> _pcmToWav(List<int> pcm) {
-    const sr = 16000, ch = 1, bits = 16;
-    const byteRate = sr * ch * bits ~/ 8;
-    const blockAlign = ch * bits ~/ 8;
-    final dataLen = pcm.length;
-    final header = <int>[
-      ...'RIFF'.codeUnits, ..._le32(36 + dataLen), ...'WAVE'.codeUnits,
-      ...'fmt '.codeUnits, ..._le32(16), ..._le16(1), ..._le16(ch),
-      ..._le32(sr), ..._le32(byteRate), ..._le16(blockAlign), ..._le16(bits),
-      ...'data'.codeUnits, ..._le32(dataLen),
-    ];
-    return [...header, ...pcm];
+  /// Writes committed + interim dictation into the input box. Replaces the
+  /// whole box only while dictating so manual edits are preserved.
+  void _applyVoiceText() {
+    final combined = _joinVoice(_voiceCommitted, _voiceInterim).trim();
+    if (combined.isEmpty) return;
+    setState(() {
+      _input.text = combined;
+      _input.selection = TextSelection.collapsed(offset: _input.text.length);
+    });
   }
-
-  static List<int> _le32(int v) => [v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >> 24) & 0xff];
-  static List<int> _le16(int v) => [v & 0xff, (v >> 8) & 0xff];
 
   Future<void> _send({String? clarifyAnswer}) async {
     final text = _input.text.trim();
@@ -570,6 +560,7 @@ class _AgentPageState extends State<AgentPage> {
     _inputFocus.dispose();
     _scroll.dispose();
     _voiceSub?.cancel();
+    _asrStream?.close();
     _voiceRecorder.dispose();
     super.dispose();
   }

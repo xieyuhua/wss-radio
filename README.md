@@ -171,6 +171,7 @@ PostgreSQL + pgvector 驱动的企业助手，**Web 控制台** `http://<服务�
 | 技能 | 可新增「技能」（注入系统提示的业务规则），按角色启用 |
 | 角色与权限 | admin / analyst / ops / viewer，能力项：`kb.read kb.write sql.read sql.write db.schema agent.tools mcp.manage skill.manage admin.manage` |
 | 流式输出 | SSE 逐字输出（打字机效果），支持展示思考过程（reasoning_content） |
+| 语音实时转文字 | WebSocket 流式听写（参考 cc-haha voice_stream 协议）：16k PCM16 二进制帧 + KeepAlive/CloseStream，服务端能量 VAD 断句输出增量 TranscriptText / TranscriptEndpoint；可接本地 faster-whisper 网关，无需云端 |
 | 表格 / 图表 / 导出 | 表格渲染 + CSV 导出；chart 工具生成柱状/折线/饼图 |
 | 长文压缩 | 会话超过阈值自动把早期内容摘要化，保留上下文且不撑爆窗口 |
 | 记忆 | 会话历史与摘要持久化在 PG |
@@ -190,9 +191,28 @@ docker run -d --name wss-agent-pg -p 5433:5432 \
 | `AGENT_PG_DSN` | PG 连接串（默认 `host=127.0.0.1 user=agent password=agent dbname=agent port=5433`） |
 | `AGENT_LLM_BASE_URL` / `AGENT_LLM_API_KEY` / `AGENT_LLM_MODEL` | OpenAI 兼容对话模型（DeepSeek/通义/Kimi/Ollama 均可） |
 | `AGENT_EMBED_BASE_URL` / `AGENT_EMBED_API_KEY` / `AGENT_EMBED_MODEL` / `AGENT_EMBED_DIM` | Embedding 服务（如硅基流动 `BAAI/bge-m3`，维度 1024） |
+| `AGENT_ASR_BASE_URL` / `AGENT_ASR_MODEL` | 语音识别服务（OpenAI 兼容 `/audio/transcriptions`）；本地部署见 `scripts/local-ai/`，默认 `http://127.0.0.1:8089/v1` + `whisper-small` |
 | `AGENT_ADMIN_USER` / `AGENT_ADMIN_PASS` | 首次启动创建的控制台账号（默认 `admin / agent123`） |
 
 > 未配置或 key 无效时，Agent 模块的对话会返回上游错误，但不影响录音 API；知识库上传需要有效 embedding key。
+
+### 本地语音转文字（faster-whisper）
+
+`scripts/local-ai/` 提供 OpenAI 兼容的本地 ASR 网关（Python + faster-whisper，CPU int8），完全离线：
+
+```bash
+pip install faster-whisper
+# 模型可用短名（自动下载，如 small）或本地快照路径
+python scripts/local-ai/asr_server.py --model small --port 8089
+# 或 Windows 一键启动 Ollama + ASR：
+powershell -File scripts/local-ai/start-local-ai.ps1
+```
+
+App 的语音听写（助手输入框麦克风）走 **WebSocket 流式接口** `GET /api/agent/asr/stream?lang=zh&token=...`：
+客户端持续发送 16kHz 单声道 PCM16 二进制帧（每 ~100ms），服务端按能量 VAD 断句，实时返回
+`{"type":"TranscriptText","data":"..."}`（增量/修正文本）与 `{"type":"TranscriptEndpoint"}`（一句结束）；
+`{"type":"KeepAlive"}` 保持连接，`{"type":"CloseStream"}` 结束并刷出最后一句。非流式场景仍可用
+`POST /api/agent/asr` 一次性转写 WAV/MP3/WebM。
 
 ### 控制台
 

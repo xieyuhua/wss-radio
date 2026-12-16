@@ -134,6 +134,9 @@ func wireAgent(r *gin.Engine, cfg *config.Config) error {
 	if err == nil {
 		_ = store.EnsureAdmin(cfg.AgentAdminUser, string(hash))
 	}
+	// ASR (speech-to-text) settings come from env so a fresh database can boot
+	// with a local whisper gateway already wired up.
+	asrModel, asrBase := cfg.AgentASRModel, cfg.AgentASRBaseURL
 	llm := agent.NewLLM(agent.LLMConfig{
 		BaseURL:        cfg.AgentLLMBaseURL,
 		APIKey:         cfg.AgentLLMAPIKey,
@@ -142,6 +145,8 @@ func wireAgent(r *gin.Engine, cfg *config.Config) error {
 		EmbeddingKey:   cfg.AgentEmbedAPIKey,
 		EmbeddingModel: cfg.AgentEmbedModel,
 		EmbeddingDim:   cfg.AgentEmbedDim,
+		ASRModel:       asrModel,
+		ASRBaseURL:     asrBase,
 	})
 	provider := agent.NewLLMProvider(store, agent.LLMConfig{
 		BaseURL:        cfg.AgentLLMBaseURL,
@@ -151,6 +156,8 @@ func wireAgent(r *gin.Engine, cfg *config.Config) error {
 		EmbeddingKey:   cfg.AgentEmbedAPIKey,
 		EmbeddingModel: cfg.AgentEmbedModel,
 		EmbeddingDim:   cfg.AgentEmbedDim,
+		ASRModel:       asrModel,
+		ASRBaseURL:     asrBase,
 	})
 	kb := agent.NewKnowledgeService(store, provider)
 	ds := agent.NewDataSourceService(store)

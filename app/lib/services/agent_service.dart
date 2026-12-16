@@ -20,8 +20,21 @@ class AgentService extends ChangeNotifier {
   final Dio _dio;
 
   set baseUrl(String v) => _dio.options.baseUrl = v;
+  String get httpBaseUrl => _dio.options.baseUrl;
   String? _token;
+  String? get authToken => _token;
   set token(String? v) => _token = v;
+
+  /// Builds the WebSocket URL for streaming speech-to-text, derived from the
+  /// HTTP base URL (http→ws, https→wss).
+  Uri asrStreamUri({String lang = 'zh'}) {
+    var base = _dio.options.baseUrl.replaceAll(RegExp(r'/+$'), '');
+    base = base.replaceFirst('https://', 'wss://').replaceFirst('http://', 'ws://');
+    return Uri.parse('$base/api/agent/asr/stream').replace(queryParameters: {
+      'lang': lang,
+      if (_token != null && _token!.isNotEmpty) 'token': _token!,
+    });
+  }
 
   Map<String, String> get _auth => _token == null ? {} : {'Authorization': 'Bearer $_token'};
 

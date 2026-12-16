@@ -109,32 +109,32 @@ func builtinToolSpecs(enabled map[string]bool) []ToolSpec {
 		Description: "在执行任何查询/分析之前，先提出执行计划（步骤、用到的工具、关键参数）。" +
 			"如果计划依赖用户未明确的条件（时间范围、类型、口径等），把 needs_input 设为 true 并给出问题；" +
 			"用户确认后系统会再次调用你继续执行。",
-			Parameters: map[string]any{
-				"type":     "object",
-				"required": []string{"summary", "steps"},
-				"properties": map[string]any{
-					"summary": map[string]any{"type": "string", "description": "一句话说明将要做什么"},
-					"steps": map[string]any{"type": "array", "items": map[string]any{
-						"type": "object",
-						"properties": map[string]any{
-							"step":   map[string]any{"type": "string"},
-							"detail": map[string]any{"type": "string"},
-						},
-					}, "description": "执行步骤"},
-					"needs_input": map[string]any{"type": "boolean", "description": "是否还需用户补充条件后才能执行"},
-					"question":    map[string]any{"type": "string", "description": "needs_input 时向用户确认的问题（单问题简写）"},
-					"questions": map[string]any{
-						"type": "array",
-						"description": "需要用户逐题确认的问题列表（推荐）。每项结构同 clarify：question/type/options/placeholder/allow_custom。" +
-							"客户端会像考试一样一题一题展示，不要把所有问题塞进一个 question。",
-						"items": map[string]any{"type": "object"},
+		Parameters: map[string]any{
+			"type":     "object",
+			"required": []string{"summary", "steps"},
+			"properties": map[string]any{
+				"summary": map[string]any{"type": "string", "description": "一句话说明将要做什么"},
+				"steps": map[string]any{"type": "array", "items": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"step":   map[string]any{"type": "string"},
+						"detail": map[string]any{"type": "string"},
 					},
-					"clarify": map[string]any{
-						"type":        "object",
-						"description": "兼容字段：单个确认控件，结构同 clarify（type/options/placeholder/allow_custom）。多问题请改用 questions。",
-					},
+				}, "description": "执行步骤"},
+				"needs_input": map[string]any{"type": "boolean", "description": "是否还需用户补充条件后才能执行"},
+				"question":    map[string]any{"type": "string", "description": "needs_input 时向用户确认的问题（单问题简写）"},
+				"questions": map[string]any{
+					"type": "array",
+					"description": "需要用户逐题确认的问题列表（推荐）。每项结构同 clarify：question/type/options/placeholder/allow_custom。" +
+						"客户端会像考试一样一题一题展示，不要把所有问题塞进一个 question。",
+					"items": map[string]any{"type": "object"},
+				},
+				"clarify": map[string]any{
+					"type":        "object",
+					"description": "兼容字段：单个确认控件，结构同 clarify（type/options/placeholder/allow_custom）。多问题请改用 questions。",
 				},
 			},
+		},
 	}})
 
 	add(ToolSpec{Type: "function", Function: FunctionDef{

@@ -348,8 +348,8 @@ func TestParsePlanMultiQuestions(t *testing.T) {
 
 func TestParsePlanLegacyClarifyBecomesQuestion(t *testing.T) {
 	pl := parsePlan(map[string]any{
-		"summary": "s",
-		"steps":   []any{},
+		"summary":     "s",
+		"steps":       []any{},
 		"needs_input": true,
 		"clarify": map[string]any{
 			"question": "口径？", "options": []any{"A", "B"},
@@ -357,5 +357,27 @@ func TestParsePlanLegacyClarifyBecomesQuestion(t *testing.T) {
 	})
 	if len(pl.Questions) != 1 || pl.Questions[0].Type != "single" {
 		t.Fatalf("legacy clarify should become one normalized question: %+v", pl.Questions)
+	}
+}
+
+func TestCleanTranscript(t *testing.T) {
+	// Prompt echo dropped entirely.
+	if got := cleanTranscript("以下是普通话的句子，请用简体中文输出。"); got != "" {
+		t.Fatalf("echo should be dropped, got %q", got)
+	}
+	// Punctuation-only hallucination dropped.
+	if got := cleanTranscript("。"); got != "" {
+		t.Fatalf("bare punctuation should be dropped, got %q", got)
+	}
+	// Echo prefix removed, real text kept.
+	if got := cleanTranscript("以下是普通话的句子，请用简体中文输出。下周三前完成回归测试"); got != "下周三前完成回归测试" {
+		t.Fatalf("echo prefix should be stripped, got %q", got)
+	}
+	// Normal text untouched (trim whitespace only).
+	if got := cleanTranscript("  这是一个语音转文字的测试  "); got != "这是一个语音转文字的测试" {
+		t.Fatalf("normal text changed: %q", got)
+	}
+	if got := cleanTranscript("hello world"); got != "hello world" {
+		t.Fatalf("english text changed: %q", got)
 	}
 }

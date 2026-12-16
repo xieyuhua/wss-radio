@@ -53,6 +53,8 @@ func (h *HTTPHandler) Register(r *gin.Engine) {
 		auth.POST("/asr", h.transcribe)
 		auth.GET("/asr/status", h.asrStatus)
 		auth.POST("/asr/test", h.require("admin.manage"), h.asrTest)
+		auth.GET("/asr/stream", h.transcribeStream) // WebSocket
+		auth.GET("/asr/stream/info", h.asrStreamInfo)
 		auth.POST("/upload", h.uploadFile)
 
 		auth.GET("/hot-questions", h.hotQuestions)

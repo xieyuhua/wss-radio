@@ -660,44 +660,129 @@ function openAllSessions(){
   renderAllSessions($('#shAllList'), '');
 }
 
-// Voice dictation via MediaRecorder → /api/agent/asr.
-var voiceRec = null, voiceChunks = [];
+// Realtime voice dictation over WebSocket (cc-haha voice_stream protocol):
+// mic -> AudioWorklet/downsample to 16kHz mono PCM16 -> binary WS frames.
+// Server replies TranscriptText (interim/refined) + TranscriptEndpoint.
+var voiceWs = null, voiceCtx = null, voiceStream = null, voiceProc = null,
+    voiceSrc = null, voiceCommitted = '', voiceInterim = '';
+
 function resetMic(){
   var b = $('#micBtn');
   if (!b) return;
   b.classList.remove('rec'); b.disabled = false; b.innerHTML = ICON.mic; b.title = '语音输入';
 }
+
+function wsUrl(path){
+  var proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+  return proto + location.host + path + '?lang=zh&token=' + encodeURIComponent(S.token || '');
+}
+
 function toggleVoice(){
-  if (voiceRec && voiceRec.state === 'recording'){ voiceRec.stop(); return; }
-  if (!navigator.mediaDevices || !window.MediaRecorder){ alert('当前浏览器不支持录音'); return; }
+  if (voiceWs){ stopVoice(); return; }
+  if (!navigator.mediaDevices || !window.AudioContext){ alert('当前浏览器不支持录音'); return; }
   navigator.mediaDevices.getUserMedia({audio:true}).then(function(stream){
-    voiceChunks = [];
-    voiceRec = new MediaRecorder(stream);
-    voiceRec.ondataavailable = function(e){ if (e.data && e.data.size) voiceChunks.push(e.data); };
-    voiceRec.onstop = function(){
-      stream.getTracks().forEach(function(t){ t.stop(); });
-      var blob = new Blob(voiceChunks, {type: voiceRec.mimeType || 'audio/webm'});
+    voiceStream = stream;
+    voiceCommitted = ''; voiceInterim = '';
+    var url = wsUrl('/api/agent/asr/stream');
+    voiceWs = new WebSocket(url);
+    voiceWs.binaryType = 'arraybuffer';
+    voiceWs.onopen = function(){
+      // KeepAlive right away (server may time out idle sockets).
+      try { voiceWs.send(JSON.stringify({type:'KeepAlive'})); } catch(e){}
+      startPcmCapture(stream);
       var b = $('#micBtn');
-      if (b){ b.innerHTML = '…'; b.disabled = true; }
-      fetch('/api/agent/asr?filename=clip.webm&lang=zh', {
-        method:'POST',
-        headers:{'Content-Type': blob.type || 'audio/webm', 'Authorization':'Bearer '+S.token},
-        body: blob
-      }).then(function(r){ return r.json().then(function(d){ if (!r.ok) throw new Error(d.error || ('HTTP '+r.status)); return d; }); })
-        .then(function(d){
-          if (d.text){
-            var inp = $('#input');
-            inp.value = (inp.value ? inp.value + ' ' : '') + d.text;
-            inp.focus(); autoGrow();
-          } else { alert('未识别到语音内容'); }
-        })
-        .catch(function(e){ alert('语音识别失败: ' + e.message); })
-        .then(resetMic);
+      if (b){ b.classList.add('rec'); b.innerHTML = ICON.stop; b.title = '停止并转写'; }
     };
-    voiceRec.start();
-    var b = $('#micBtn');
-    if (b){ b.classList.add('rec'); b.innerHTML = ICON.stop; b.title = '停止并转写'; }
+    voiceWs.onmessage = function(ev){
+      var m; try { m = JSON.parse(ev.data); } catch(e){ return; }
+      if (m.type === 'TranscriptText' && m.data){
+        voiceInterim = m.data;
+        renderVoiceText();
+      } else if (m.type === 'TranscriptEndpoint'){
+        if (voiceInterim){ voiceCommitted = (voiceCommitted ? voiceCommitted : '') + voiceInterim; }
+        voiceInterim = '';
+        renderVoiceText();
+      } else if (m.type === 'error' || m.type === 'TranscriptError'){
+        alert('语音识别失败: ' + (m.message || m.description || m.error_code || '未知错误'));
+      }
+    };
+    voiceWs.onerror = function(){ /* close handler cleans up */ };
+    voiceWs.onclose = function(){
+      renderVoiceText(true);
+      cleanupVoice();
+    };
   }).catch(function(e){ alert('无法使用麦克风: ' + e.message); });
+}
+
+function renderVoiceText(finalizing){
+  var inp = $('#input'); if (!inp) return;
+  var combined = (voiceCommitted + voiceInterim).trim();
+  if (combined){
+    inp.value = combined;
+    inp.focus(); autoGrow();
+  }
+}
+
+function stopVoice(){
+  if (!voiceWs) return;
+  try { if (voiceWs.readyState === WebSocket.OPEN) voiceWs.send(JSON.stringify({type:'CloseStream'})); } catch(e){}
+  // Give the server a moment to flush the final TranscriptText/Endpoint.
+  setTimeout(function(){ try { voiceWs && voiceWs.close(); } catch(e){} }, 1200);
+  var b = $('#micBtn');
+  if (b){ b.disabled = true; b.innerHTML = '…'; }
+}
+
+function cleanupVoice(){
+  try { voiceProc && voiceProc.disconnect(); } catch(e){}
+  try { voiceSrc && voiceSrc.disconnect(); } catch(e){}
+  try { voiceStream && voiceStream.getTracks().forEach(function(t){ t.stop(); }); } catch(e){}
+  try { voiceCtx && voiceCtx.close(); } catch(e){}
+  voiceWs = null; voiceCtx = null; voiceStream = null; voiceProc = null; voiceSrc = null;
+  resetMic();
+}
+
+// startPcmCapture downsamples the mic to 16kHz mono PCM16 and streams it as
+// binary WebSocket frames in ~100ms chunks.
+function startPcmCapture(stream){
+  voiceCtx = new (window.AudioContext || window.webkitAudioContext)();
+  voiceSrc = voiceCtx.createMediaStreamSource(stream);
+  var inRate = voiceCtx.sampleRate;
+  var proc = voiceCtx.createScriptProcessor(4096, 1, 1);
+  voiceProc = proc;
+  var pending = [];
+  proc.onaudioprocess = function(ev){
+    if (!voiceWs || voiceWs.readyState !== WebSocket.OPEN) return;
+    var input = ev.inputBuffer.getChannelData(0);
+    var down = downsamplePcm16(input, inRate, 16000);
+    pending.push(down);
+    var total = 0; for (var i=0;i<pending.length;i++) total += pending[i].length;
+    if (total >= 1600){ // ~100ms at 16k*2 bytes
+      var out = new Uint8Array(total); var off = 0;
+      for (var j=0;j<pending.length;j++){ out.set(pending[j], off); off += pending[j].length; }
+      pending = [];
+      try { voiceWs.send(out.buffer); } catch(e){}
+    }
+  };
+  voiceSrc.connect(proc);
+  proc.connect(voiceCtx.destination);
+}
+
+// downsamplePcm16 converts float samples at rate to mono PCM16 at 16kHz.
+function downsamplePcm16(inp, inRate, outRate){
+  var ratio = inRate / outRate;
+  var n = Math.floor(inp.length / ratio);
+  var out = new Int16Array(n);
+  if (ratio === 1){
+    for (var i=0;i<inp.length;i++){ out[i] = Math.max(-1, Math.min(1, inp[i])) * 32767; }
+    return new Uint8Array(out.buffer);
+  }
+  for (var j=0;j<n;j++){
+    var start = Math.floor(j*ratio), end = Math.floor((j+1)*ratio), sum = 0, c = 0;
+    for (var k=start;k<end && k<inp.length;k++){ sum += inp[k]; c++; }
+    var v = c ? sum/c : 0;
+    out[j] = Math.max(-1, Math.min(1, v)) * 32767;
+  }
+  return new Uint8Array(out.buffer);
 }
 
 var VIEW_TITLES = {chat:'智能助手',kb:'知识库',db:'数据源',tools:'技能与工具',mcp:'MCP 服务',users:'用户',llm:'模型配置'};
