@@ -38,9 +38,11 @@ type Recording struct {
 	RawObjectKey string          `gorm:"size:512" json:"-"`
 	MP3ObjectKey string          `gorm:"size:512" json:"-"`
 	ErrorMessage string          `gorm:"size:512" json:"error_message,omitempty"`
-	CreatedAt    time.Time       `json:"created_at"`
-	UpdatedAt    time.Time       `json:"updated_at"`
-	DeletedAt    gorm.DeletedAt  `gorm:"index" json:"-"`
+	// Transcript is the live speech-to-text captured while recording.
+	Transcript string         `gorm:"type:mediumtext" json:"transcript,omitempty"`
+	CreatedAt  time.Time      `json:"created_at"`
+	UpdatedAt  time.Time      `json:"updated_at"`
+	DeletedAt  gorm.DeletedAt `gorm:"index" json:"-"`
 }
 
 // RecordingChunk tracks uploaded chunks for resume and integrity.

@@ -327,7 +327,7 @@ class _AgentPageState extends State<AgentPage> {
         _snack('需要麦克风权限');
         return;
       }
-      final stream = AsrStreamService(_svc);
+      final stream = AsrStreamService(() => _svc.asrStreamUri());
       stream.onText = (text, isFinal) {
         if (!mounted) return;
         if (isFinal) {

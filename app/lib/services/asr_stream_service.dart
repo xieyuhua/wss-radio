@@ -2,23 +2,25 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'agent_service.dart';
-
 /// Realtime speech-to-text over WebSocket, mirroring cc-haha's voice_stream
 /// protocol: binary frames carry 16kHz mono PCM16 audio; JSON control messages
 /// are KeepAlive / CloseStream; the server replies with TranscriptText
 /// (interim or refined text) and TranscriptEndpoint (utterance finished).
 ///
+/// The endpoint is supplied as a [Uri] factory so both the agent endpoint
+/// (/api/agent/asr/stream) and the recording API (/api/v1/asr/stream, with the
+/// app user's JWT) reuse the same client.
+///
 /// Usage:
-///   final s = AsrStreamService(svc);
+///   final s = AsrStreamService(() => uri);
 ///   s.onText = (text, isFinal) => ...;
 ///   await s.connect();
 ///   s.addPcm(chunk);        // from recorder.startStream()
 ///   await s.close();        // sends CloseStream, flushes final text
 class AsrStreamService {
-  AsrStreamService(this._svc, {this.lang = 'zh'});
+  AsrStreamService(this._uri, {this.lang = 'zh'});
 
-  final AgentService _svc;
+  final Uri Function() _uri;
   final String lang;
 
   /// Called for each transcript update. [isFinal] is false for interim
@@ -36,7 +38,7 @@ class AsrStreamService {
   bool get isConnected => _ws != null && _ws!.readyState == WebSocket.open;
 
   Future<void> connect() async {
-    final uri = _svc.asrStreamUri(lang: lang);
+    final uri = _uri();
     final ws = await WebSocket.connect(uri.toString());
     ws.pingInterval = const Duration(seconds: 20);
     _ws = ws;

@@ -13,6 +13,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../api/api_client.dart';
 import '../models/recording.dart';
+import 'asr_stream_service.dart';
 import 'keep_alive_service.dart';
 
 // Records PCM16 audio via platform streaming, buffering ~5s segments and
@@ -34,6 +35,12 @@ class RecorderService extends ChangeNotifier {
 
   LocalSession? _session;
   StreamSubscription<Uint8List>? _sub;
+  // Live speech-to-text while recording (same PCM stream goes to the server's
+  // /api/v1/asr/stream WebSocket). Interim text refines live; each committed
+  // utterance appends. Null until recording starts.
+  AsrStreamService? _asr;
+  String _transcriptCommitted = '';
+  String _transcriptInterim = '';
   final BytesBuilder _buffer = BytesBuilder(copy: false);
   bool _finalizing = false;
   int _nextChunkSeqNow = 0;
@@ -44,6 +51,13 @@ class RecorderService extends ChangeNotifier {
   bool get isUploading => _session != null && !_session!.done;
   Duration get elapsed =>
       _startedAt == null ? Duration.zero : DateTime.now().difference(_startedAt!);
+
+  /// Live transcript captured so far: committed utterances plus the current
+  /// interim preview. Empty when transcription is unavailable or silent.
+  String get transcript {
+    final all = (_transcriptCommitted + _transcriptInterim).trim();
+    return all;
+  }
 
   /// Starts recording and returns once the remote session exists.
   /// Uploads run in the background as audio arrives.
@@ -93,6 +107,10 @@ class RecorderService extends ChangeNotifier {
       numChannels: channels,
     ));
 
+    // Start live transcription alongside the recording. Failure is softer
+    // than a recording failure: audio capture must go on without subtitles.
+    await _startLiveTranscript();
+
     final sink = File(path).openWrite();
     _silenceRun = 0;
     _sub = stream.listen((data) {
@@ -100,6 +118,7 @@ class RecorderService extends ChangeNotifier {
       _buffer.add(data);
       _trackSilence(data);
       _flushFullChunks();
+      _asr?.addPcm(data);
     }, onError: (Object e) {
       session.error = '录音错误: $e';
       notifyListeners();
@@ -107,6 +126,55 @@ class RecorderService extends ChangeNotifier {
 
     _sink = sink;
   }
+
+  // --- Live transcription ---
+
+  Future<void> _startLiveTranscript() async {
+    _transcriptCommitted = '';
+    _transcriptInterim = '';
+    try {
+      final asr = AsrStreamService(() => _api.asrStreamUri());
+      asr.onText = (text, isFinal) {
+        if (isFinal) {
+          if (_transcriptInterim.isNotEmpty) {
+            _transcriptCommitted = _joinText(_transcriptCommitted, _transcriptInterim);
+          }
+          _transcriptInterim = '';
+        } else {
+          _transcriptInterim = text;
+        }
+        notifyListeners();
+      };
+      // Recognition problems (gateway down, poor network) never stop the
+      // recording; the transcript simply stays empty or partial.
+      asr.onError = (_) {};
+      await asr.connect();
+      _asr = asr;
+    } catch (_) {
+      _asr = null;
+    }
+  }
+
+  static String _joinText(String a, String b) {
+    if (a.isEmpty) return b;
+    if (b.isEmpty) return a;
+    return '$a$b';
+  }
+
+  /// Sends CloseStream, waits briefly for the last utterance, and drops the
+  /// live stream. Called when recording stops or aborts.
+  Future<void> _stopLiveTranscript() async {
+    final asr = _asr;
+    _asr = null;
+    if (asr != null) {
+      try {
+        await asr.close();
+      } catch (_) {}
+    }
+  }
+
+  /// The full transcript to persist after recording ends.
+  String get finalTranscript => transcript;
 
   // --- Capture health tracking ---
   // Detects the Android failure mode where the mic is suspended but empty
@@ -302,6 +370,17 @@ class RecorderService extends ChangeNotifier {
 
       await _uploadChain; // ensure all queued chunks have settled
 
+      // Flush live transcription and persist the transcript before complete.
+      await _stopLiveTranscript();
+      final savedTranscript = transcript.trim();
+      if (savedTranscript.isNotEmpty) {
+        try {
+          await _api.saveTranscript(session.recordingId, savedTranscript);
+        } catch (_) {
+          // Transcript persistence is best-effort; the audio still uploads.
+        }
+      }
+
       if (session.error != null) {
         session.done = true;
         _finalizing = false;
@@ -333,6 +412,8 @@ class RecorderService extends ChangeNotifier {
     _session?.done = true;
     _session = null;
     _startedAt = null;
+    _transcriptCommitted = '';
+    _transcriptInterim = '';
     _persistSession(null);
     notifyListeners();
   }
@@ -344,6 +425,9 @@ class RecorderService extends ChangeNotifier {
     try {
       await _recorder.stop();
     } catch (_) {}
+    await _stopLiveTranscript();
+    _transcriptCommitted = '';
+    _transcriptInterim = '';
     await _sub?.cancel();
     _sub = null;
     try {
@@ -388,6 +472,7 @@ class RecorderService extends ChangeNotifier {
   @override
   void dispose() {
     _sub?.cancel();
+    _asr?.close();
     _sink?.close();
     _recorder.dispose();
     super.dispose();

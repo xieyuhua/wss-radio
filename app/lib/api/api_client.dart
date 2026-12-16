@@ -38,6 +38,20 @@ class ApiClient {
   /// Exposes the configured Dio for auxiliary services (e.g. upgrade check).
   Dio get dio => _dio;
 
+  String? get authToken => _token;
+
+  /// Builds the WebSocket URL for live speech-to-text while recording
+  /// (GET /api/v1/asr/stream, voice_stream protocol). Token rides as ?token=
+  /// because WebSocket clients cannot set Authorization headers.
+  Uri asrStreamUri({String lang = 'zh'}) {
+    var base = _dio.options.baseUrl.replaceAll(RegExp(r'/+$'), '');
+    base = base.replaceFirst('https://', 'wss://').replaceFirst('http://', 'ws://');
+    return Uri.parse('$base/api/v1/asr/stream').replace(queryParameters: {
+      'lang': lang,
+      if (_token != null && _token!.isNotEmpty) 'token': _token!,
+    });
+  }
+
   // ---------- Auth ----------
 
   Future<(String token, User user)> register(String email, String password) async {
@@ -102,6 +116,15 @@ class ApiClient {
   Future<String> downloadUrl(String id) async {
     final data = await _get('/api/v1/recordings/$id/download');
     return data['url'] as String;
+  }
+
+  /// Persists the live transcript captured while recording.
+  Future<void> saveTranscript(String recordingId, String transcript) async {
+    await _request(() => _dio.post(
+          '/api/v1/recordings/$recordingId/transcript',
+          data: {'transcript': transcript},
+          options: Options(headers: _authHeaders),
+        ));
   }
 
   Future<void> deleteRecording(String id) async {

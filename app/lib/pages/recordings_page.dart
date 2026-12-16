@@ -277,18 +277,33 @@ class _RecordingTile extends StatelessWidget {
         ),
       ),
       title: Text(recording.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Row(
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(timeLabel),
-          const SizedBox(width: 8),
-          if (recording.isReady) Text(recording.durationLabel),
-          const SizedBox(width: 8),
-          Text(recording.statusLabel, style: TextStyle(color: _statusColor(context), fontSize: 12)),
-          if (recording.status == RecordingStatus.failed && recording.errorMessage.isNotEmpty)
-            const Padding(
-              padding: EdgeInsets.only(left: 4),
-              child: Icon(Icons.info_outline, size: 14, color: Colors.grey),
+          if (recording.transcript.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 2, bottom: 2),
+              child: Text(recording.transcript,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600)),
             ),
+          Row(
+            children: [
+              Text(timeLabel),
+              const SizedBox(width: 8),
+              if (recording.isReady) Text(recording.durationLabel),
+              const SizedBox(width: 8),
+              Text(recording.statusLabel,
+                  style: TextStyle(color: _statusColor(context), fontSize: 12)),
+              if (recording.status == RecordingStatus.failed &&
+                  recording.errorMessage.isNotEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(left: 4),
+                  child: Icon(Icons.info_outline, size: 14, color: Colors.grey),
+                ),
+            ],
+          ),
         ],
       ),
       trailing: Row(

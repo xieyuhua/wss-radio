@@ -1,11 +1,13 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:record/record.dart';
 
 import '../services/agent_service.dart';
+import '../services/asr_stream_service.dart';
 
 /// AI 录音笔：录音 → 服务端转写 → AI 生成摘要/待办 → 保存为笔记。
 class AiRecorderPage extends StatefulWidget {
@@ -24,6 +26,11 @@ class _AiRecorderPageState extends State<AiRecorderPage> {
   bool _recording = false;
   bool _busy = false;
   String _status = '';
+  // Live streaming transcription while recording (边录边转文字).
+  AsrStreamService? _asr;
+  StreamSubscription<Uint8List>? _pcmSub;
+  String _committed = '';
+  String _interim = '';
   DateTime? _startedAt;
   List<Map<String, dynamic>> _notes = const [];
   final int _profileId = 0;
@@ -36,6 +43,8 @@ class _AiRecorderPageState extends State<AiRecorderPage> {
 
   @override
   void dispose() {
+    _pcmSub?.cancel();
+    _asr?.close();
     _recorder.dispose();
     _title.dispose();
     _transcript.dispose();
@@ -50,23 +59,51 @@ class _AiRecorderPageState extends State<AiRecorderPage> {
     } catch (_) {}
   }
 
+  static String _join(String a, String b) {
+    if (a.isEmpty) return b;
+    if (b.isEmpty) return a;
+    return '$a$b';
+  }
+
+  void _applyTranscript() {
+    _transcript.text = _join(_committed, _interim).trim();
+  }
+
   Future<void> _toggleRecord() async {
     final svc = context.read<AgentService>();
     if (_recording) {
       setState(() => _recording = false);
+      await _pcmSub?.cancel();
+      _pcmSub = null;
       try {
         final path = await _recorder.stop();
-        if (path == null) return;
-        setState(() {
-          _busy = true;
-          _status = '转写中…';
-        });
-        final pcm = await File(path).readAsBytes();
-        final text = await svc.transcribe(_pcmToWav(pcm), filename: 'note.wav');
+        // The WebSocket stream already transcribed most of the clip; flush
+        // the tail and use that text when available.
+        final asr = _asr;
+        _asr = null;
+        if (asr != null) {
+          setState(() {
+            _busy = true;
+            _status = '转写中…';
+          });
+          await asr.close();
+        }
+        if (path != null) {
+          final tail = await File(path).readAsBytes();
+          if (tail.isNotEmpty && _committed.isEmpty && _interim.isEmpty) {
+            // Stream unavailable: fall back to one-shot transcription of the
+            // recorded clip so the user still gets the text.
+            final text = await svc.transcribe(_pcmToWav(tail), filename: 'note.wav');
+            if (mounted) _committed = text.trim();
+          }
+          try {
+            await File(path).delete();
+          } catch (_) {}
+        }
         if (!mounted) return;
+        _applyTranscript();
         setState(() {
-          _transcript.text = text;
-          _status = text.isEmpty ? '未识别到内容' : '转写完成，可生成纪要';
+          _status = _transcript.text.isEmpty ? '未识别到内容' : '转写完成，可生成纪要';
         });
       } catch (e) {
         if (mounted) setState(() => _status = '转写失败: $e');
@@ -81,18 +118,44 @@ class _AiRecorderPageState extends State<AiRecorderPage> {
         setState(() => _status = '需要麦克风权限');
         return;
       }
-      final dir = await getTemporaryDirectory();
-      final path =
-          '${dir.path}/note_${DateTime.now().millisecondsSinceEpoch}.pcm';
-      await _recorder.start(const RecordConfig(
+      _committed = '';
+      _interim = '';
+      _transcript.clear();
+      // Connect the streaming transcriber first, then pipe every PCM frame
+      // both into the legacy file sink and the WebSocket.
+      final asr = AsrStreamService(() => svc.asrStreamUri());
+      asr.onText = (text, isFinal) {
+        if (!mounted) return;
+        if (isFinal) {
+          if (_interim.isNotEmpty) _committed = _join(_committed, _interim);
+          _interim = '';
+        } else {
+          _interim = text;
+        }
+        _applyTranscript();
+        setState(() {});
+      };
+      asr.onError = (_) {};
+      try {
+        await asr.connect();
+        _asr = asr;
+      } catch (_) {
+        _asr = null;
+      }
+      final stream = await _recorder.startStream(const RecordConfig(
         encoder: AudioEncoder.pcm16bits,
         sampleRate: 16000,
         numChannels: 1,
-      ), path: path);
+      ));
+      _pcmSub = stream.listen((data) {
+        _asr?.addPcm(data);
+      }, onError: (Object e) {
+        if (mounted) setState(() => _status = '录音错误: $e');
+      });
       setState(() {
         _recording = true;
         _startedAt = DateTime.now();
-        _status = '录音中…';
+        _status = '录音中，可在下方实时查看转写…';
       });
     } catch (e) {
       setState(() => _status = '无法开始录音: $e');
@@ -163,7 +226,7 @@ class _AiRecorderPageState extends State<AiRecorderPage> {
         children: [
           _recordCard(theme),
           const SizedBox(height: 14),
-          if (_transcript.text.isNotEmpty) _transcriptCard(theme),
+          if (_recording || _transcript.text.isNotEmpty) _transcriptCard(theme),
           if (_notes.isNotEmpty) ...[
             const SizedBox(height: 18),
             Text('历史笔记', style: theme.textTheme.titleSmall),
@@ -281,7 +344,7 @@ class _AiRecorderPageState extends State<AiRecorderPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('转写内容', style: theme.textTheme.titleSmall),
+          Text(_recording ? '实时转写' : '转写内容', style: theme.textTheme.titleSmall),
           const SizedBox(height: 8),
           TextField(
             controller: _transcript,

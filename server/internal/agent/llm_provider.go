@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/wss-radio/server/internal/asr"
 )
 
 // LLMProvider resolves the active LLM configuration. It prefers the DB row (set
@@ -42,6 +44,27 @@ func (p *LLMProvider) bootstrap(env LLMConfig) {
 		EmbedModel: env.EmbeddingModel, EmbedDim: env.EmbeddingDim,
 		ASRModel: env.ASRModel, ASRBaseURL: env.ASRBaseURL, ASRAPIKey: env.ASRAPIKey,
 	})
+}
+
+// ASRConfig returns the effective speech-to-text endpoint settings, applying
+// the documented fallbacks: ASR base → chat base, ASR key → chat key, and a
+// default model name. Shared by the agent streaming endpoint and the
+// recording API's live transcription.
+func (p *LLMProvider) ASRConfig() asr.Config {
+	cfg := p.Current()
+	base := cfg.ASRBaseURL
+	if base == "" {
+		base = cfg.BaseURL
+	}
+	key := cfg.ASRAPIKey
+	if key == "" {
+		key = cfg.APIKey
+	}
+	model := cfg.ASRModel
+	if model == "" {
+		model = "whisper-1"
+	}
+	return asr.Config{BaseURL: base, APIKey: key, Model: model}
 }
 
 // Current returns the active configuration, refreshing from the DB.

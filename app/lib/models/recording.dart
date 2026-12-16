@@ -29,6 +29,7 @@ class Recording {
     required this.chunkCount,
     required this.createdAt,
     this.errorMessage = '',
+    this.transcript = '',
   });
 
   final String id;
@@ -39,6 +40,8 @@ class Recording {
   final int chunkCount;
   final DateTime createdAt;
   final String errorMessage;
+  // Speech-to-text captured live while recording (empty when unavailable).
+  final String transcript;
 
   bool get isReady => status == RecordingStatus.ready;
 
@@ -68,6 +71,7 @@ class Recording {
         chunkCount: (json['chunk_count'] as num?)?.toInt() ?? 0,
         createdAt: DateTime.tryParse(json['created_at'] as String? ?? '')?.toLocal() ?? DateTime.now(),
         errorMessage: json['error_message'] as String? ?? '',
+        transcript: json['transcript'] as String? ?? '',
       );
 }
 

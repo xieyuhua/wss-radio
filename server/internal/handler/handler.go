@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/wss-radio/server/internal/asr"
 	"github.com/wss-radio/server/internal/middleware"
 	"github.com/wss-radio/server/internal/mqtt"
 	"github.com/wss-radio/server/internal/repo"
@@ -26,10 +27,16 @@ type Handler struct {
 	admins      *repo.AdminRepo
 	presence    *mqtt.PresenceHook
 	adminSecret string
+	// asrCfg supplies the speech-to-text gateway for live transcription while
+	// recording. Called per utterance so config changes apply without restart.
+	asrCfg func() asr.Config
 }
 
-func New(auth *service.AuthService, recs *service.RecordingService, msgs *service.MessageService, admins *repo.AdminRepo, presence *mqtt.PresenceHook, adminSecret string) *Handler {
-	return &Handler{auth: auth, recs: recs, msgs: msgs, admins: admins, presence: presence, adminSecret: adminSecret}
+func New(auth *service.AuthService, recs *service.RecordingService, msgs *service.MessageService, admins *repo.AdminRepo, presence *mqtt.PresenceHook, adminSecret string, asrCfg func() asr.Config) *Handler {
+	if asrCfg == nil {
+		asrCfg = func() asr.Config { return asr.Config{} }
+	}
+	return &Handler{auth: auth, recs: recs, msgs: msgs, admins: admins, presence: presence, adminSecret: adminSecret, asrCfg: asrCfg}
 }
 
 func (h *Handler) RegisterRoutes(r *gin.Engine, jwtSecret string) {
@@ -62,6 +69,13 @@ func (h *Handler) RegisterRoutes(r *gin.Engine, jwtSecret string) {
 			auth.GET("/recordings/:id/download-file", h.streamDownload)
 			auth.HEAD("/recordings/:id/download-file", h.streamDownload)
 			auth.DELETE("/recordings/:id", h.deleteRecording)
+
+			// Live speech-to-text while recording (voice_stream protocol over
+			// WebSocket, see internal/asr). Auth via ?token= (browsers/players
+			// cannot set headers on WebSocket).
+			auth.GET("/asr/stream", h.transcribeStream)
+			// Persists the transcript collected during recording.
+			auth.POST("/recordings/:id/transcript", h.saveTranscript)
 
 			auth.GET("/messages", h.listMessages)
 			auth.POST("/messages/hide", h.hideMessages)
@@ -221,6 +235,29 @@ func sanitizeFilename(name string) string {
 		return "audio.mp3"
 	}
 	return strings.NewReplacer(`"`, "", `\`, "_", "/", "_", "\r", "", "\n", "").Replace(name)
+}
+
+// saveTranscript stores the live transcript for a recording.
+func (h *Handler) saveTranscript(c *gin.Context) {
+	var req struct {
+		Transcript string `json:"transcript"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
+		return
+	}
+	if err := h.recs.SaveTranscript(c.Request.Context(), middleware.UserID(c), c.Param("id"), strings.TrimSpace(req.Transcript)); err != nil {
+		writeServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true})
+}
+
+// transcribeStream upgrades GET /api/v1/asr/stream to a WebSocket streaming
+// live transcripts (binary 16k PCM16 frames in, TranscriptText /
+// TranscriptEndpoint JSON out).
+func (h *Handler) transcribeStream(c *gin.Context) {
+	asr.Handler(h.asrCfg)(c.Writer, c.Request)
 }
 
 func (h *Handler) deleteRecording(c *gin.Context) {

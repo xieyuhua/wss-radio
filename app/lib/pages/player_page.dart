@@ -220,6 +220,31 @@ class _PlayerPageState extends State<PlayerPage> {
                 ],
               ),
             ],
+            if (rec.transcript.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Container(
+                width: double.infinity,
+                constraints: const BoxConstraints(maxHeight: 180),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFEDF0F5)),
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('转写内容',
+                          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 6),
+                      SelectableText(rec.transcript,
+                          style: const TextStyle(fontSize: 13, height: 1.55)),
+                    ],
+                  ),
+                ),
+              ),
+            ],
             const Spacer(),
             SizedBox(
               width: double.infinity,

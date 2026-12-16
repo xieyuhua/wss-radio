@@ -244,6 +244,11 @@ class _RecordPageState extends State<RecordPage> {
                   const SizedBox(height: 20),
                   _UploadStats(session: session),
                 ],
+                // Live transcription: text appears while recording continues.
+                if (recording || svc.transcript.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  _LiveTranscript(transcript: svc.transcript, live: recording),
+                ],
                 if (_error != null) ...[
                   const SizedBox(height: 20),
                   Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
@@ -317,6 +322,68 @@ class _UploadStats extends StatelessWidget {
             const SizedBox(width: 8),
             Icon(Icons.error, size: 16, color: Theme.of(context).colorScheme.error),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Live transcript card shown while recording: the recognized text appears
+/// and refines in place as the user speaks (same PCM stream as the upload).
+class _LiveTranscript extends StatelessWidget {
+  const _LiveTranscript({required this.transcript, required this.live});
+
+  final String transcript;
+  final bool live;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final primary = theme.colorScheme.primary;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFEDF0F5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              if (live)
+                SizedBox(
+                  width: 12,
+                  height: 12,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: primary),
+                )
+              else
+                Icon(Icons.subtitles_outlined, size: 16, color: primary),
+              const SizedBox(width: 6),
+              Text(live ? '实时转文字' : '转写内容',
+                  style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: primary)),
+            ],
+          ),
+          const SizedBox(height: 6),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 180),
+            child: SingleChildScrollView(
+              reverse: true,
+              child: Text(
+                transcript.isEmpty ? '开始说话后，这里会实时显示文字…' : transcript,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  height: 1.55,
+                  color: transcript.isEmpty ? Colors.grey.shade500 : Colors.black87,
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );

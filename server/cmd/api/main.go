@@ -6,11 +6,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/wss-radio/server/internal/agent"
+	"github.com/wss-radio/server/internal/asr"
 	"github.com/wss-radio/server/internal/config"
 	"github.com/wss-radio/server/internal/handler"
 	"github.com/wss-radio/server/internal/model"
@@ -92,7 +94,19 @@ func run() error {
 		ReleaseNotes:   cfg.AppReleaseNotes,
 		MinVersionCode: cfg.AppMinVersionCode,
 	})
-	handler.New(authSvc, recSvc, msgSvc, admins, broker.Presence(), cfg.AdminSecret).RegisterRoutes(r, cfg.JWTSecret)
+	// Speech-to-text config for live transcription while recording. Falls back
+	// to the chat LLM endpoint and a default whisper model when ASR-specific
+	// settings are unset, matching the agent module's precedence.
+	asrBase := cfg.AgentASRBaseURL
+	if strings.TrimSpace(asrBase) == "" {
+		asrBase = cfg.AgentLLMBaseURL
+	}
+	asrModel := cfg.AgentASRModel
+	if strings.TrimSpace(asrModel) == "" {
+		asrModel = "whisper-1"
+	}
+	asrCfg := asr.Config{BaseURL: asrBase, APIKey: cfg.AgentLLMAPIKey, Model: asrModel}
+	handler.New(authSvc, recSvc, msgSvc, admins, broker.Presence(), cfg.AdminSecret, func() asr.Config { return asrCfg }).RegisterRoutes(r, cfg.JWTSecret)
 
 	// AI assistant module (optional: skipped if PG is unreachable).
 	if err := wireAgent(r, cfg); err != nil {

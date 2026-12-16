@@ -94,6 +94,13 @@ func (r *RecordingRepo) UpdateStatus(id string, status model.RecordingStatus, up
 	return r.db.Model(&model.Recording{}).Where("id = ?", id).Updates(updates).Error
 }
 
+// SetTranscript stores the live speech-to-text captured for a recording.
+func (r *RecordingRepo) SetTranscript(id string, userID uint64, transcript string) error {
+	return r.db.Model(&model.Recording{}).
+		Where("id = ? AND user_id = ?", id, userID).
+		Updates(map[string]any{"transcript": transcript, "updated_at": time.Now()}).Error
+}
+
 func (r *RecordingRepo) Delete(id string) error {
 	return r.db.Delete(&model.Recording{}, "id = ?", id).Error
 }
