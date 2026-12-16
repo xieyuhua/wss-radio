@@ -37,9 +37,11 @@ class AsrStreamService {
 
   bool get isConnected => _ws != null && _ws!.readyState == WebSocket.open;
 
-  Future<void> connect() async {
+  Future<void> connect({Duration timeout = const Duration(seconds: 5)}) async {
     final uri = _uri();
-    final ws = await WebSocket.connect(uri.toString());
+    // Bound the connect: an unreachable ASR host must not stall recording
+    // start (callers treat a failed connect as "transcription unavailable").
+    final ws = await WebSocket.connect(uri.toString()).timeout(timeout);
     ws.pingInterval = const Duration(seconds: 20);
     _ws = ws;
     // An immediate KeepAlive tells the server we're active before the audio

@@ -129,15 +129,15 @@ func (h *HTTPHandler) transcribe(c *gin.Context) {
 
 // asrStatus reports the active ASR endpoint (masked) and connectivity.
 func (h *HTTPHandler) asrStatus(c *gin.Context) {
-	base, model, configured := h.asr.Config()
-	key := h.provider.Current().APIKey
+	cfg := h.provider.ASRConfig()
 	masked := ""
-	if key != "" {
-		masked = "****" + lastN(key, 4)
+	if cfg.APIKey != "" {
+		masked = "****" + lastN(cfg.APIKey, 4)
 	}
 	c.JSON(http.StatusOK, gin.H{
-		"base_url": base, "model": model, "configured": configured,
-		"api_key": masked,
+		"base_url": cfg.BaseURL, "model": cfg.Model,
+		"configured": strings.TrimSpace(cfg.BaseURL) != "",
+		"api_key":    masked,
 	})
 }
 

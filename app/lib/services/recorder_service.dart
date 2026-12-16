@@ -173,9 +173,6 @@ class RecorderService extends ChangeNotifier {
     }
   }
 
-  /// The full transcript to persist after recording ends.
-  String get finalTranscript => transcript;
-
   // --- Capture health tracking ---
   // Detects the Android failure mode where the mic is suspended but empty
   // buffers keep arriving (audio ends up with a long silent tail).

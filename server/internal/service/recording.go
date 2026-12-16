@@ -228,11 +228,10 @@ func (s *RecordingService) Complete(ctx context.Context, userID uint64, id strin
 // SaveTranscript persists the live transcript collected while recording.
 // Empty transcripts are ignored so a silent recording keeps the field empty.
 func (s *RecordingService) SaveTranscript(ctx context.Context, userID uint64, id, transcript string) error {
-	rec, err := s.recs.ByIDForUser(id, userID)
-	if err != nil {
+	// Verify ownership first so one user cannot write to another's recording.
+	if _, err := s.recs.ByIDForUser(id, userID); err != nil {
 		return err
 	}
-	_ = rec
 	return s.recs.SetTranscript(id, userID, transcript)
 }
 

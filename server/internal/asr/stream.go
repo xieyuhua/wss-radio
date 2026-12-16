@@ -41,6 +41,8 @@ const (
 	EndpointSilence = 700 * time.Millisecond
 	// Minimum audio before an interim transcription is attempted.
 	minUtterance = 300 * time.Millisecond
+	// minUtteranceBytes is the byte length of minUtterance at 16k mono PCM16.
+	minUtteranceBytes = BytesPerSec * int(minUtterance/time.Millisecond) / 1000
 	// While the user keeps talking, re-transcribe the growing utterance at
 	// most this often so the preview refines progressively.
 	interimEvery = 1200 * time.Millisecond
@@ -290,7 +292,7 @@ func (s *streamSession) run() {
 			// Interim preview: while speaking, refine the partial text at a
 			// bounded rate so ASR CPU stays free.
 			if speaking && !interimBusy &&
-				len(pcm) >= BytesPerSec*int(minUtterance/time.Second) &&
+				len(pcm) >= minUtteranceBytes &&
 				time.Since(lastInterim) >= interimEvery {
 				lastInterim = time.Now()
 				interimBusy = true

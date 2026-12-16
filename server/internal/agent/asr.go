@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"fmt"
 	"strings"
 )
 
@@ -24,9 +23,6 @@ func (a *ASRService) Config() (baseURL, model string, configured bool) {
 
 // Test posts a short silent clip to the endpoint to verify connectivity.
 func (a *ASRService) Test(ctx context.Context) error {
-	if _, _, ok := a.Config(); !ok {
-		return fmt.Errorf("未配置语音识别服务")
-	}
 	return a.provider.ASRConfig().Test(ctx)
 }
 

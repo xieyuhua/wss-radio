@@ -94,24 +94,17 @@ func run() error {
 		ReleaseNotes:   cfg.AppReleaseNotes,
 		MinVersionCode: cfg.AppMinVersionCode,
 	})
-	// Speech-to-text config for live transcription while recording. Falls back
-	// to the chat LLM endpoint and a default whisper model when ASR-specific
-	// settings are unset, matching the agent module's precedence.
-	asrBase := cfg.AgentASRBaseURL
-	if strings.TrimSpace(asrBase) == "" {
-		asrBase = cfg.AgentLLMBaseURL
-	}
-	asrModel := cfg.AgentASRModel
-	if strings.TrimSpace(asrModel) == "" {
-		asrModel = "whisper-1"
-	}
-	asrCfg := asr.Config{BaseURL: asrBase, APIKey: cfg.AgentLLMAPIKey, Model: asrModel}
-	handler.New(authSvc, recSvc, msgSvc, admins, broker.Presence(), cfg.AdminSecret, func() asr.Config { return asrCfg }).RegisterRoutes(r, cfg.JWTSecret)
-
-	// AI assistant module (optional: skipped if PG is unreachable).
-	if err := wireAgent(r, cfg); err != nil {
+	// Speech-to-text config for live transcription while recording. The agent
+	// module's provider reads the hot-reloaded model settings from the DB, so
+	// prefer it when available; fall back to env settings if the agent module
+	// is disabled (PG unreachable).
+	asrCfg := func() asr.Config { return envASRConfig(cfg) }
+	if get, err := wireAgent(r, cfg); err != nil {
 		slog.Warn("agent module disabled", "err", err)
+	} else if get != nil {
+		asrCfg = get
 	}
+	handler.New(authSvc, recSvc, msgSvc, admins, broker.Presence(), cfg.AdminSecret, asrCfg).RegisterRoutes(r, cfg.JWTSecret)
 
 	srv := newHTTPServer(cfg.HTTPAddr, r)
 	errCh := make(chan error, 1)
@@ -136,13 +129,13 @@ func run() error {
 
 // wireAgent initializes the AI assistant (Postgres + pgvector + LLM) and mounts
 // its routes. Failures are non-fatal so the recording API still serves.
-func wireAgent(r *gin.Engine, cfg *config.Config) error {
+func wireAgent(r *gin.Engine, cfg *config.Config) (func() asr.Config, error) {
 	store, err := agent.NewStore(cfg.AgentPGDSN, cfg.AgentEmbedDim)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := store.Migrate(); err != nil {
-		return err
+		return nil, err
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(cfg.AgentAdminPass), bcrypt.DefaultCost)
 	if err == nil {
@@ -178,7 +171,22 @@ func wireAgent(r *gin.Engine, cfg *config.Config) error {
 	mcp := agent.NewMCPManager(store)
 	agent.NewHTTPHandler(store, llm, provider, kb, ds, mcp, cfg.JWTSecret).Register(r)
 	slog.Info("agent module enabled", "console", "/agent")
-	return nil
+	return provider.ASRConfig, nil
+}
+
+// envASRConfig builds the speech-to-text config from environment variables.
+// Falls back to the chat LLM endpoint and a default whisper model when
+// ASR-specific settings are unset, matching the agent module's precedence.
+func envASRConfig(cfg *config.Config) asr.Config {
+	asrBase := cfg.AgentASRBaseURL
+	if strings.TrimSpace(asrBase) == "" {
+		asrBase = cfg.AgentLLMBaseURL
+	}
+	asrModel := cfg.AgentASRModel
+	if strings.TrimSpace(asrModel) == "" {
+		asrModel = "whisper-1"
+	}
+	return asr.Config{BaseURL: asrBase, APIKey: cfg.AgentLLMAPIKey, Model: asrModel}
 }
 
 // newHTTPServer builds the main HTTP server. Read/Write timeouts are
